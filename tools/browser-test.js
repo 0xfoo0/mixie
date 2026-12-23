@@ -27,6 +27,34 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   page.on('request', (r) => requests.push(r.url()));
   await page.goto('file://' + path.join(root, 'index.html'));
   const $ = (s) => page.$(s);
+  // --- read real rendered pixels (to test what the slider tracks actually look like) ---
+  const zlib = require('zlib');
+  const decodePng = (buf) => {
+    let pos = 8, w = 0, h = 0, ct = 0; const idat = [];
+    while (pos < buf.length) {
+      const len = buf.readUInt32BE(pos), type = buf.toString('ascii', pos + 4, pos + 8), data = buf.subarray(pos + 8, pos + 8 + len);
+      if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); ct = data[9]; }
+      if (type === 'IDAT') idat.push(data);
+      pos += 12 + len;
+    }
+    const bpp = ct === 6 ? 4 : 3, raw = zlib.inflateSync(Buffer.concat(idat)), stride = w * bpp, out = Buffer.alloc(h * stride);
+    for (let y = 0; y < h; y++) {
+      const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? out[y * stride + x - bpp] : 0, b = y ? out[(y - 1) * stride + x] : 0, c = x >= bpp && y ? out[(y - 1) * stride + x - bpp] : 0;
+        let v = row[x];
+        if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+        else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+        out[y * stride + x] = v & 255;
+      }
+    }
+    return { w, h, px: (x, y) => [out[y * stride + x * bpp], out[y * stride + x * bpp + 1], out[y * stride + x * bpp + 2]] };
+  };
+  // screenshot of one element's box -> { w, h, px(x, y) }
+  const snap = async (el) => { const b = await el.boundingBox(); const png = await page.screenshot({ clip: { x: Math.floor(b.x), y: Math.floor(b.y), width: Math.ceil(b.width), height: Math.ceil(b.height) } }); const d = decodePng(png); d.box = b; return d; };
+  const isGrey = (p, g = 236) => Math.abs(p[0] - g) <= 3 && Math.abs(p[1] - g) <= 3 && Math.abs(p[2] - g) <= 3;
+  // does the horizontal line through the middle of the track show solid grey between x0 and x1?
+  const solidGrey = (d, x0, x1) => { const y = Math.round(d.h / 2); const bad = []; for (let x = x0; x <= x1; x++) if (!isGrey(d.px(x, y))) bad.push([x, d.px(x, y).join('/')]); return bad; };
   const val = (s) => page.$eval(s, (e) => e.value);
   const text = (s) => page.$eval(s, (e) => e.textContent);
   const visible = (s) => page.$eval(s, (e) => !e.hidden && e.offsetParent !== null);
@@ -103,9 +131,40 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     for (let i = 0; i < 8; i++) widths.push(Math.round((await (await slider(i)).boundingBox()).width));
     ok(Math.max(...widths) - Math.min(...widths) <= 1 && widths[0] > 200, 'all sliders are full-size', widths);
 
+    // rendering: with nothing set the whole budget is open, so a track must be solid grey right up to its end
+    {
+      const d = await snap(await slider(CERULEAN));
+      const bad = solidGrey(d, d.w - 14, d.w - 3);
+      ok(bad.length === 0, 'full budget: the right end of the track is solid grey (no hatched sliver)', bad.slice(0, 4));
+    }
     // the cap: first slider to 70% -> every other slider can reach at most 30%
     await setSlider(RED_W, 70);
     ok((await sliderVal(RED_W)) === 70 && (await budget()) === 'Remaining 30%', 'a slider at 70% leaves 30%', await budget());
+    // rendering of the budget boundary: a dark bar where the budget ends, grey before it, hatch after it
+    {
+      const markInfo = (i) => page.$eval(`.mix-row[data-i="${i}"] .cap-mark`, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, shown: getComputedStyle(e).display !== 'none' }; });
+      const b = await (await slider(CERULEAN)).boundingBox();
+      const wantX = (cap) => b.x + 18 + (b.width - 18) * cap; // thumb 18px: the boundary is the right edge of the farthest the thumb can reach
+      let m = await markInfo(CERULEAN);
+      ok(m.shown && Math.abs(m.x - wantX(0.3)) <= 2, 'a bar marks where the remaining budget (30%) ends', [m.x, wantX(0.3)]);
+      const d = await snap(await slider(CERULEAN));
+      const mx = Math.round(m.x - d.box.x), cy = Math.round(d.h / 2);
+      ok(solidGrey(d, 24, mx - 4).length === 0, 'the track is solid grey up to the bar', solidGrey(d, 24, mx - 4).slice(0, 3));
+      const beyond = new Set(); for (let x = mx + 4; x <= d.w - 3; x++) beyond.add(d.px(x, cy).join());
+      ok(beyond.size >= 2, 'and hatched (striped) beyond it', [...beyond].slice(0, 4));
+      ok(d.px(mx, cy)[0] < 90, 'the bar itself is dark', d.px(mx, cy));
+      // it follows the boundary when the budget changes
+      await setSlider(RED_W, 50);
+      m = await markInfo(CERULEAN);
+      ok(Math.abs(m.x - wantX(0.5)) <= 2, 'the bar moves with the boundary (red 50% -> boundary at 50%)', [m.x, wantX(0.5)]);
+      await setSlider(RED_W, 0);
+      m = await markInfo(CERULEAN);
+      ok(!m.shown, 'the bar is hidden when the whole budget is open');
+      const d2 = await snap(await slider(CERULEAN));
+      ok(solidGrey(d2, 24, d2.w - 3).length === 0, 'and the whole track, right to its end, is solid grey', solidGrey(d2, 24, d2.w - 3).slice(0, 3));
+      await setSlider(RED_W, 70);
+      ok(!(await markInfo(RED_W)).shown, 'the slider that holds the budget (the others use none, so its own limit is 100%) shows no bar', await markInfo(RED_W));
+    }
     for (const i of [ALIZARIN, CADYEL, LEMON, ULTRA, CERULEAN, WHITE, BLACK]) {
       ok((await cap(i)) === 30, 'slider ' + i + ' is capped at 30%', await cap(i));
     }
@@ -370,6 +429,8 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     let wi = await whiteInfo();
     ok(wi.value === 50 && wi.label === '50%' && wi.disabled && wi.tag, 'white slider shows 100 - the others (50), is disabled and tagged auto', wi);
     ok(await page.$$eval('#mixRows .mix-row:not([data-i="6"]) input', (e) => e.every((x) => !x.disabled)), 'every other slider stays usable');
+    ok(!(await page.$eval(`.mix-row[data-i="${WHITE}"] .cap-mark`, (e) => getComputedStyle(e).display !== 'none')), 'the automatic white slider shows no budget bar (it is not limited by the budget, it is locked)');
+    ok(await page.$eval(`.mix-row[data-i="${RED_W}"] .cap-mark`, (e) => getComputedStyle(e).display !== 'none'), 'the paint sliders still show their budget bar in watercolor mode');
     await setSlider(ULTRA, 20);
     ok((await whiteInfo()).value === 80, 'white moves by itself when another slider changes (ultramarine 20 -> white 80)', await whiteInfo());
     await setSlider(ULTRA, 50);
@@ -452,6 +513,12 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(dbg.pie === 0, 'there is no pie chart or legend any more', dbg.pie);
     ok(rows.length === 8 && rows.map((r) => r.name).join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Cadmium Yellow Hue|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'one row per paint, in palette order, in the same style as the mixer', rows.map((r) => r.name));
     ok(rows.every((r) => r.disabled), 'every debug slider is frozen (disabled)');
+    ok(await page.$$eval('#dbgRows .cap-mark', (e) => e.length === 8 && e.every((m) => getComputedStyle(m).display === 'none')), 'debug sliders show no budget bar');
+    {
+      const idle = rows.findIndex((r) => r.value === 0);
+      const d = await snap(await page.$(`#dbgRows .mix-row[data-i="${idle}"] input`));
+      ok(solidGrey(d, 24, d.w - 3).length === 0, 'an unused debug slider is solid grey right to its end (no hatched sliver)', solidGrey(d, 24, d.w - 3).slice(0, 3));
+    }
     ok(rows.every((r) => r.label === r.value + '%'), 'each slider has its percentage to the right', rows);
     ok(rows.reduce((a, r) => a + r.value, 0) === 100, 'the shares sum to 100', rows.map((r) => r.value));
     const expectedW = await page.evaluate(() => PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
@@ -467,7 +534,12 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(JSON.stringify((await readRows()).map((r) => r.value)) === JSON.stringify(rows.map((r) => r.value)), 'dragging or pressing keys on a debug slider changes nothing');
     // and they follow the picker
     await typeInto('#fHex', '#B02A60');
-    await page.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent), { timeout: 5000 });
+    // wait for the sliders to show the full solve for the NEW colour (the stats text still says "Full solve" from the old one)
+    await page.waitForFunction(() => {
+      const w = PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w;
+      return /Full solve/.test(document.getElementById('dbgStats').textContent) &&
+        [...document.querySelectorAll('#dbgRows .mix-row input')].every((e, i) => +e.value === w[i]);
+    }, { timeout: 8000 });
     const rows2 = await readRows();
     const expected2 = await page.evaluate(() => PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
     ok(rows2.map((r) => r.value).join() === expected2.join() && rows2.map((r) => r.value).join() !== rows.map((r) => r.value).join(), 'the sliders move when the picked colour changes', [rows2.map((r) => r.value), expected2]);

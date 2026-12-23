@@ -85,13 +85,23 @@ body.debug #startBtn, body.debug .options { display: none; } /* no hurdles in de
 .mix-row .temp { flex: 0 0 auto; color: var(--muted); font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; }
 .mix-row .val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* The slider is full width (0-100%); --v is the value and --c the cap as 0..1 fractions. The part of the
-   track beyond the cap is hatched, because the remaining budget does not allow the thumb to go there. */
+/* Each slider sits in a .slider-wrap that carries --v (the value) and --c (the cap) as 0..1 fractions.
+   The thumb is --thumb wide and never leaves the track, so its centre travels from thumb/2 to (width - thumb/2):
+   - the coloured fill ends at the thumb's centre (--vx);
+   - the budget boundary (--cx) is the RIGHT EDGE of the farthest place the thumb can reach, thumb + (width - thumb) * cap.
+     At full budget that is exactly the end of the track, so nothing is hatched; using the thumb's centre here would
+     leave a thumb/2-wide hatched sliver at the end of every track.
+   Everything beyond --cx is hatched, and a dark bar (.cap-mark) sits on the boundary so it is easy to see. */
+.slider-wrap { --thumb: 18px; position: relative; height: 26px; min-width: 0; }
+.cap-mark {
+  position: absolute; top: 2px; bottom: 2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #222; pointer-events: none;
+  left: calc(var(--thumb) + (100% - var(--thumb)) * var(--c, 1));
+}
+.slider-wrap.no-mark .cap-mark { display: none; } /* nothing is limiting this slider (full budget), or it is locked */
 input.slider {
-  --thumb: 18px;
   --vx: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--v, 0));
-  --cx: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--c, 1));
-  -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer;
+  --cx: calc(var(--thumb) + (100% - var(--thumb)) * var(--c, 1));
+  -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; display: block;
 }
 input.slider::-webkit-slider-runnable-track {
   height: 10px; border-radius: 5px; border: 1px solid #aaa;

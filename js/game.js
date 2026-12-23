@@ -43,8 +43,19 @@
     input.style.setProperty('--paint', p.hex);
     input.setAttribute('aria-label', p.name + ' share');
     var val = h('span', 'val');
-    row.appendChild(name); row.appendChild(input); row.appendChild(val);
-    return { row: row, input: input, val: val, auto: autoTag };
+    // the slider sits in a wrapper that carries --v / --c (value / cap as 0..1) for the track drawing, and holds the
+    // bar that marks where the budget ends
+    var wrap = h('div', 'slider-wrap'), mark = h('span', 'cap-mark');
+    wrap.appendChild(input); wrap.appendChild(mark);
+    row.appendChild(name); row.appendChild(wrap); row.appendChild(val);
+    return {
+      row: row, input: input, val: val, auto: autoTag, wrap: wrap, mark: mark,
+      // value and cap as fractions of the track; showMark = draw the budget-boundary bar
+      draw: function (v, c, showMark) {
+        wrap.style.setProperty('--v', v); wrap.style.setProperty('--c', c);
+        wrap.classList.toggle('no-mark', !showMark);
+      },
+    };
   }
 
   // ---------- mix panel: one capped slider per paint ----------
@@ -77,8 +88,7 @@
       rows.forEach(function (r, i) {
         var c = cap(i), isAutoWhite = auto && i === WHITE;
         r.input.value = e[i];
-        r.input.style.setProperty('--v', e[i] / 100);
-        r.input.style.setProperty('--c', c / 100);
+        r.draw(e[i] / 100, c / 100, c < 100 && !isAutoWhite && !locked); // no bar when the whole budget is open
         r.input.setAttribute('aria-valuetext', e[i] + (isAutoWhite ? '% (set automatically)' : '% (at most ' + c + '%)'));
         r.input.disabled = locked || isAutoWhite;
         r.val.textContent = e[i] + '%';
@@ -249,7 +259,7 @@
     dbgRows = PAINTS.map(function (p, i) {
       var r = paintRow(i, false);
       r.input.disabled = true; r.input.tabIndex = -1;
-      r.input.style.setProperty('--c', 1); // no hatched "unavailable" part: nothing here is capped, it is just a readout
+      r.draw(0, 1, false); // no hatched "unavailable" part and no bar: nothing here is capped, it is just a readout
       dom.dbgRows.appendChild(r.row);
       return r;
     });
@@ -274,7 +284,7 @@
     best.w.forEach(function (v, i) { // the best mix, shown on frozen sliders
       var r = dbgRows[i];
       r.input.value = v;
-      r.input.style.setProperty('--v', v / 100);
+      r.draw(v / 100, 1, false);
       r.input.setAttribute('aria-valuetext', v + '%');
       r.val.textContent = v + '%';
       r.row.classList.toggle('unused', v === 0);
