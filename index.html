@@ -44,8 +44,6 @@
         <button id="shuffleBtn" type="button">Shuffle</button>
       </div>
 
-      <label class="check"><input id="vibrant" type="checkbox"> Allow vibrant primaries</label>
-
       <button id="debugBtn" class="debug-btn" type="button" aria-pressed="false">Debug</button>
     </section>
 
@@ -55,8 +53,6 @@
         Pick a colour on the left and press <b>Start</b>, or press <b>Shuffle</b> for a random target.
       </div>
 
-      <div id="busy" class="busy" hidden>Choosing paints&hellip;</div>
-
       <div id="quiz" class="quiz" hidden>
         <div class="quiz-head">
           <div class="target-box">
@@ -65,15 +61,13 @@
           </div>
           <div class="quiz-info">
             <div id="counter" class="counter"></div>
-            <div id="paintChips" class="chips"></div>
+            <div id="notice" class="notice" hidden></div>
           </div>
         </div>
 
-        <div id="notice" class="notice" hidden></div>
-
-        <div class="ratio-wrap">
-          <div id="ratio" class="ratio"></div>
-          <div class="ratio-hint">Drag the dividers to set the ratio (whole percents).</div>
+        <div class="mixer">
+          <div class="mixer-label">Your mix <span id="budget" class="budget"></span></div>
+          <div id="mixRows" class="mix-rows"></div>
         </div>
 
         <div class="buttons">

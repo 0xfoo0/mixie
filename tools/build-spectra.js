@@ -1,49 +1,26 @@
 // Dev-time generator: node tools/build-spectra.js
-// Reads js/paints.js, reconstructs a 38-band reflectance spectrum (380-750 nm @ 10 nm) for each
-// paint's masstone hex with Spectral.js (MIT, Ronald van Wijnen; devDependency in bench/), converts it
-// to Kubelka-Munk K/S, and writes js/spectra.js together with the CIE CMF x D65 matrix taken from
-// Spectral.js's source. The shipped page does NOT depend on Spectral.js.
+// Reads js/paints.js and writes js/spectra.js: per-paint Kubelka-Munk K/S tables (38 bands) plus the
+// CIE CMF x D65 matrix. The shipped page does NOT depend on Spectral.js.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { CMF, reconstruct, DEFAULT_FLOOR, root } = require('./spectra-lib');
 
-const root = path.join(__dirname, '..');
-const spectralDir = path.join(root, 'bench', 'node_modules', 'spectral.js');
-const spectral = require(spectralDir);
-
-// load the paint list
 const sandbox = { window: {} };
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(root, 'js', 'paints.js'), 'utf8'), sandbox);
 const PAINTS = sandbox.window.PM.PAINTS;
 
-// CMF x D65 matrix: extract the literal from Spectral.js's source so it stays consistent with the
-// basis spectra its reflectance reconstruction was built against.
-const src = fs.readFileSync(path.join(spectralDir, 'spectral.js'), 'utf8');
-const m = src.match(/CMF:\s*(\[\s*\[[\s\S]*?\]\s*,\s*\[[\s\S]*?\]\s*,\s*\[[\s\S]*?\]\s*,?\s*\])\s*,\s*\}\)/);
-if (!m) throw new Error('could not locate CMF table in spectral.js');
-const CMF = vm.runInNewContext(m[1]);
-if (CMF.length !== 3 || CMF.some((r) => r.length !== 38)) throw new Error('unexpected CMF shape');
-
+console.log('spectrum floor (8-bit):', DEFAULT_FLOOR);
 const sum = (a) => a.reduce((s, v) => s + v, 0);
-if (!process.env.QUIET) console.log('CMF row sums (Y should be ~1):', CMF.map((r) => sum(r).toFixed(5)).join(' '));
-
-// Real masstones never reflect exactly 0 in any band, but an sRGB masstone often has a 0 channel,
-// which would reconstruct as total absorption there. Lift each channel to at least FLOOR (8-bit
-// units) before reconstructing. Chosen by tools/calibrate-scatter.js (env SPECTRUM_FLOOR overrides).
-const FLOOR = process.env.SPECTRUM_FLOOR !== undefined ? +process.env.SPECTRUM_FLOOR : 6;
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-console.log('spectrum floor (8-bit):', FLOOR);
+if (!process.env.QUIET) console.log('CMF row sums (X,Z should be ~D65 white 0.950/1.089, Y 1):', CMF.map((r) => sum(r).toFixed(5)).join(' '));
 
 const KS = {};
 for (const p of PAINTS) {
-  const lifted = hexRgb(p.hex).map((v) => Math.max(v, FLOOR));
-  const R = Array.from(new spectral.Color(lifted).R);
-  const ks = R.map((r) => { r = Math.max(r, 1e-6); return ((1 - r) * (1 - r)) / (2 * r); });
+  const { R, ks } = reconstruct(p.hex);
   KS[p.id] = ks;
-  if (!process.env.QUIET) console.log(p.id.padEnd(24), p.hex, 'R[400..700 step 100nm]:', [2, 12, 22, 32].map((i) => R[i].toFixed(3)).join(' '),
-    ' maxK/S', Math.max(...ks).toFixed(1));
+  if (!process.env.QUIET) console.log(p.id.padEnd(22), p.hex, 'R[400,500,600,700nm]:', [2, 12, 22, 32].map((i) => R[i].toFixed(3)).join(' '), ' max K/S', Math.max(...ks).toFixed(1));
 }
 
 const fmt = (a) => '[' + a.map((v) => +v.toPrecision(7)).join(',') + ']';
@@ -55,4 +32,4 @@ out += '  PM.SPECTRA = {\n    bands: 38, wavelengthStart: 380, wavelengthStep: 1
 out += '    CMF: [\n      ' + CMF.map(fmt).join(',\n      ') + '\n    ],\n';
 out += '    KS: {\n' + Object.keys(KS).map((id) => '      ' + JSON.stringify(id) + ': ' + fmt(KS[id])).join(',\n') + '\n    }\n  };\n})();\n';
 fs.writeFileSync(path.join(root, 'js', 'spectra.js'), out);
-console.log('wrote js/spectra.js (' + out.length + ' bytes)');
+console.log('wrote js/spectra.js (' + PAINTS.length + ' paints, ' + out.length + ' bytes)');

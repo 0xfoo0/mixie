@@ -1,4 +1,4 @@
-// Round state, ratio bar, history/answer rows, Start/Shuffle/Show answer, debug mode.
+// Round state, the mix sliders, history/answer rows, Start/Shuffle/Show answer, debug mode.
 (function () {
   var PM = (window.PM = window.PM || {});
   var C = PM.color, S = PM.solver, M = PM.mix, P = PM.picker, CFG = PM.config;
@@ -6,16 +6,18 @@
   var MAX_ATTEMPTS = 6;                  // mixes allowed per round (the answer is revealed after the last)
   var DEBUG_IDLE_MS = 180;               // after the last picker change, re-solve at full accuracy
 
+  var PAINTS = PM.palette, MIXER = PM.paletteMixer; // the fixed palette: 6 chromatic primaries, white, black
+
   var $ = function (id) { return document.getElementById(id); };
   var dom = {
-    idle: $('idle'), busy: $('busy'), quiz: $('quiz'), debugPane: $('debugPane'),
-    startBtn: $('startBtn'), shuffleBtn: $('shuffleBtn'), vibrant: $('vibrant'), debugBtn: $('debugBtn'),
-    targetSwatch: $('targetSwatch'), counter: $('counter'), chips: $('paintChips'), notice: $('notice'),
-    ratio: $('ratio'), submitBtn: $('submitBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
+    idle: $('idle'), quiz: $('quiz'), debugPane: $('debugPane'),
+    startBtn: $('startBtn'), shuffleBtn: $('shuffleBtn'), debugBtn: $('debugBtn'),
+    targetSwatch: $('targetSwatch'), counter: $('counter'), notice: $('notice'),
+    mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
     dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgPie: $('dbgPie'), dbgLegend: $('dbgLegend'), dbgStats: $('dbgStats'),
   };
 
-  var state = { debug: false, busy: false, round: null, bar: null };
+  var state = { debug: false, round: null, mix: null };
 
   function h(tag, cls, text) {
     var e = document.createElement(tag);
@@ -26,79 +28,65 @@
   function textOn(hex) { return C.rgbToOklab(C.hexToRgb(hex))[0] > 0.62 ? '#111' : '#fff'; }
   function pct(dE) { return S.score(dE).toFixed(1) + '%'; }
 
-  // ---------- paint pool ----------
-  function pool() {
-    var vib = dom.vibrant.checked;
-    function pick(f) { return PM.PAINTS.filter(function (p) { return p.family === f && (p.set === 'base' || (vib && p.set === 'vibrant')); }); }
-    return { red: pick('red'), yellow: pick('yellow'), blue: pick('blue'), white: PM.paintById['titanium-white'], black: PM.paintById['ivory-black'] };
-  }
-  var mixerSets = {};
-  function allMixers() {
-    var key = dom.vibrant.checked ? 'vibrant' : 'base';
-    if (!mixerSets[key]) mixerSets[key] = S.triadMixers(pool());
-    return mixerSets[key];
-  }
+  // ---------- mix panel: one capped slider per paint ----------
+  // Every slider starts at 0. A slider can only go as high as the budget the others leave (100 - their
+  // total), so the total can never exceed 100. Whole percents.
+  function MixPanel(onChange) {
+    var n = PAINTS.length, w = PAINTS.map(function () { return 0; }), rows = [], locked = false;
+    dom.mixRows.innerHTML = '';
 
-  // ---------- ratio bar (5 segments, 4 draggable dividers, whole percents summing to 100) ----------
-  function RatioBar(container, paints) {
-    var w = [20, 20, 20, 20, 20], segs = [], divs = [], locked = false;
-    container.innerHTML = '';
-    container.classList.remove('locked');
-    paints.forEach(function (p) {
-      var seg = h('div', 'seg');
-      seg.style.background = p.hex; seg.style.color = textOn(p.hex);
-      container.appendChild(seg); segs.push(seg);
-    });
-    function bounds() { return [w[0], w[0] + w[1], w[0] + w[1] + w[2], w[0] + w[1] + w[2] + w[3]]; }
-    function render() {
-      var b = bounds();
-      segs.forEach(function (s, i) {
-        s.style.flex = '0 0 ' + w[i] + '%';
-        s.textContent = w[i] >= 6 ? w[i] + '%' : '';
-        s.title = paints[i].name + ' ' + w[i] + '%';
+    function total() { return w.reduce(function (a, b) { return a + b; }, 0); }
+    function cap(i) { return 100 - (total() - w[i]); }
+
+    function refresh() {
+      rows.forEach(function (r, i) {
+        var c = cap(i);
+        r.input.value = w[i];
+        r.input.style.setProperty('--v', w[i] / 100);
+        r.input.style.setProperty('--c', c / 100);
+        r.input.setAttribute('aria-valuetext', w[i] + '% (at most ' + c + '%)');
+        r.input.disabled = locked;
+        r.val.textContent = w[i] + '%';
       });
-      divs.forEach(function (d, j) { d.style.left = b[j] + '%'; d.setAttribute('aria-valuenow', b[j]); });
+      var left = 100 - total();
+      dom.budget.textContent = locked ? '' : left === 0 ? 'Ready to submit' : 'Remaining ' + left + '%';
+      dom.budget.classList.toggle('ready', !locked && left === 0);
+      onChange();
     }
-    // Move divider j to `value`; dividers it passes are pushed along (so nothing ever gets stuck).
-    function setBound(j, value) {
-      var b = bounds(), v = Math.max(0, Math.min(100, Math.round(value)));
-      b[j] = v;
-      for (var k = j + 1; k < 4; k++) if (b[k] < v) b[k] = v;
-      for (k = j - 1; k >= 0; k--) if (b[k] > v) b[k] = v;
-      w = [b[0], b[1] - b[0], b[2] - b[1], b[3] - b[2], 100 - b[3]];
-      render();
-    }
-    for (var j = 0; j < 4; j++) (function (j) {
-      var d = h('div', 'divider');
-      d.tabIndex = 0; d.setAttribute('role', 'slider');
-      d.setAttribute('aria-label', 'Boundary between ' + paints[j].name + ' and ' + paints[j + 1].name);
-      d.setAttribute('aria-valuemin', 0); d.setAttribute('aria-valuemax', 100);
-      d.addEventListener('pointerdown', function (e) {
-        if (locked || (e.button !== undefined && e.button !== 0)) return;
-        e.preventDefault(); d.focus(); d.setPointerCapture(e.pointerId);
-        function at(ev) { var r = container.getBoundingClientRect(); setBound(j, ((ev.clientX - r.left) / r.width) * 100); }
-        function up() { d.removeEventListener('pointermove', at); d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); }
-        d.addEventListener('pointermove', at); d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
-        at(e);
-      });
-      d.addEventListener('keydown', function (e) {
+
+    PAINTS.forEach(function (p, i) {
+      var row = h('div', 'mix-row'), name = h('div', 'name'), dot = h('i'), input = document.createElement('input');
+      row.setAttribute('data-i', i);
+      dot.style.background = p.hex;
+      name.appendChild(dot); name.appendChild(h('span', '', p.name));
+      if (p.temp) name.appendChild(h('small', 'temp', p.temp));
+      name.title = (p.pigments || '') + ' - masstone colour source: ' + p.confidence;
+      input.type = 'range'; input.className = 'slider'; input.min = 0; input.max = 100; input.step = 1; input.value = 0;
+      input.style.setProperty('--paint', p.hex);
+      input.setAttribute('aria-label', p.name + ' share');
+      var val = h('span', 'val');
+      input.addEventListener('input', function () { // clamp to what the budget allows, wherever the user dragged to
         if (locked) return;
-        var step = e.shiftKey ? 5 : 1, dir = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
-        if (!dir) return;
-        e.preventDefault(); setBound(j, bounds()[j] + dir * step);
+        w[i] = Math.max(0, Math.min(cap(i), Math.round(Number(input.value))));
+        refresh();
       });
-      container.appendChild(d); divs.push(d);
-    })(j);
-    render();
+      row.appendChild(name); row.appendChild(input); row.appendChild(val);
+      dom.mixRows.appendChild(row);
+      rows.push({ row: row, input: input, val: val });
+    });
+
+    refresh();
     return {
-      getWeights: function () { return w.slice(); },
-      setLocked: function (v) { locked = v; container.classList.toggle('locked', v); },
+      getWeights: function () { return w.slice(); }, total: total, cap: cap,
+      reset: function () { w = w.map(function () { return 0; }); refresh(); },
+      isReady: function () { return !locked && total() === 100; },
+      setLocked: function (v) { locked = v; refresh(); },
     };
   }
 
-  function miniBar(paints, w) {
+  function miniBar(w) {
     var bar = h('div', 'mini');
-    paints.forEach(function (p, i) {
+    PAINTS.forEach(function (p, i) {
       var s = h('div', 'seg', w[i] >= 8 ? w[i] + '%' : '');
       s.style.flex = '0 0 ' + w[i] + '%'; s.style.background = p.hex; s.style.color = textOn(p.hex);
       s.title = p.name + ' ' + w[i] + '%';
@@ -110,42 +98,28 @@
   // ---------- panes ----------
   function updatePanes() {
     dom.debugPane.hidden = !state.debug;
-    dom.busy.hidden = state.debug || !state.busy;
-    dom.quiz.hidden = state.debug || state.busy || !state.round;
-    dom.idle.hidden = state.debug || state.busy || !!state.round;
+    dom.quiz.hidden = state.debug || !state.round;
+    dom.idle.hidden = state.debug || !!state.round;
   }
 
   // ---------- normal rounds ----------
-  function startRound(rgb, preMixer) {
-    state.busy = true; updatePanes();
-    setTimeout(function () { // let the "Choosing paints" message paint before the solver blocks
-      var lab = C.rgbToOklab(rgb), mixer = preMixer, hopeless = false;
-      if (!mixer) { var r = S.pickTriad(allMixers(), lab); mixer = r.mixer; hopeless = r.hopeless; }
-      state.round = { target: { rgb: rgb, hex: C.rgbToHex(rgb), lab: lab }, mixer: mixer, attempts: [], revealed: false };
-      state.busy = false;
-      renderRound(hopeless);
-      updatePanes();
-    }, 20);
-  }
-
-  function renderRound(hopeless) {
-    var r = state.round, paints = r.mixer.paints;
-    dom.targetSwatch.style.background = r.target.hex;
-    dom.chips.innerHTML = '';
-    paints.forEach(function (p) {
-      var chip = h('span', 'chip'), dot = h('i');
-      dot.style.background = p.hex;
-      chip.appendChild(dot); chip.appendChild(document.createTextNode(p.name));
-      chip.title = p.pigments + ' - masstone colour source: ' + p.confidence;
-      dom.chips.appendChild(chip);
-    });
+  // rgb: the 8-bit target. knownReachable: shuffled targets are reachable by construction, skip the notice check.
+  function startRound(rgb, knownReachable) {
+    var lab = C.rgbToOklab(rgb);
+    var hopeless = !knownReachable && S.solve(MIXER, lab).dE > CFG.HOPELESS_DE;
+    state.round = { target: { rgb: rgb, hex: C.rgbToHex(rgb), lab: lab }, attempts: [], revealed: false };
+    dom.targetSwatch.style.background = state.round.target.hex;
     dom.notice.hidden = !hopeless;
     dom.notice.textContent = hopeless ? 'Heads up: this colour is outside what these paints can mix. Aim for the right hue and brightness; the saturation will fall short.' : '';
-    state.bar = RatioBar(dom.ratio, paints);
+    state.mix = MixPanel(updateSubmit);
     dom.rows.innerHTML = '';
-    dom.submitBtn.disabled = false; dom.answerBtn.disabled = false;
+    dom.answerBtn.disabled = false;
+    updateSubmit();
     updateCounter();
+    updatePanes();
   }
+
+  function updateSubmit() { dom.submitBtn.disabled = !(state.round && !state.round.revealed && state.mix && state.mix.isReady()); }
   function updateCounter() {
     var r = state.round;
     dom.counter.textContent = r.revealed ? 'Round finished' : r.attempts.length + ' / ' + MAX_ATTEMPTS + ' mixes used';
@@ -159,7 +133,7 @@
     pair.appendChild(a); pair.appendChild(b);
     var detail = h('div', 'detail');
     detail.appendChild(h('div', 'label', label));
-    detail.appendChild(miniBar(r.mixer.paints, w));
+    detail.appendChild(miniBar(w));
     row.appendChild(pair); row.appendChild(h('div', 'score', pct(dE))); row.appendChild(detail);
     dom.rows.appendChild(row);
     return row;
@@ -167,10 +141,11 @@
 
   function submit() {
     var r = state.round;
-    if (!r || r.revealed) return;
-    var w = state.bar.getWeights(), res = M.mixDisplay(r.mixer, w), dE = C.labDist(res.lab, r.target.lab);
+    if (!r || r.revealed || !state.mix.isReady()) return;
+    var w = state.mix.getWeights(), res = M.mixDisplay(MIXER, w), dE = C.labDist(res.lab, r.target.lab);
     r.attempts.push({ w: w, dE: dE });
     addRow('attempt', w, res, dE, 'Mix ' + r.attempts.length);
+    state.mix.reset(); // every submission starts again from an empty mix
     updateCounter();
     if (r.attempts.length >= MAX_ATTEMPTS) reveal();
   }
@@ -180,12 +155,13 @@
     if (!r || r.revealed) return;
     r.revealed = true;
     // seeded with the player's own mixes, so the answer is never worse than their best attempt
-    var sol = S.solveTriad(r.mixer, r.target.lab, { seeds: r.attempts.map(function (a) { return a.w; }) });
-    var res = M.mixDisplay(r.mixer, sol.w);
+    var sol = S.solve(MIXER, r.target.lab, { seeds: r.attempts.map(function (a) { return a.w; }) });
+    var res = M.mixDisplay(MIXER, sol.w);
     var unreachable = sol.dE > CFG.UNREACHABLE_DE;
     var row = addRow('answer', sol.w, res, sol.dE, unreachable ? 'Closest achievable mix (these paints cannot match the target exactly)' : 'Computed best mix');
-    state.bar.setLocked(true);
-    dom.submitBtn.disabled = true; dom.answerBtn.disabled = true;
+    state.mix.reset(); state.mix.setLocked(true);
+    dom.answerBtn.disabled = true;
+    updateSubmit();
     updateCounter();
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -203,16 +179,16 @@
   }
   function runDebug(fast) {
     var rgb = P.getRgb(), lab = C.rgbToOklab(rgb), t0 = performance.now();
-    var best = S.bestOverTriads(allMixers(), lab, { fast: fast })[0];
+    var best = S.solve(MIXER, lab, { fast: fast });
     var ms = performance.now() - t0;
-    var res = M.mixDisplay(best.mixer, best.w), paints = best.mixer.paints;
+    var res = M.mixDisplay(MIXER, best.w);
     dom.dbgTarget.style.background = C.rgbToHex(rgb);
     dom.dbgMix.style.background = res.hex;
     var acc = 0, stops = [];
-    best.w.forEach(function (v, i) { stops.push(paints[i].hex + ' ' + acc + '% ' + (acc + v) + '%'); acc += v; });
+    best.w.forEach(function (v, i) { stops.push(PAINTS[i].hex + ' ' + acc + '% ' + (acc + v) + '%'); acc += v; });
     dom.dbgPie.style.background = 'conic-gradient(' + stops.join(', ') + ')';
     dom.dbgLegend.innerHTML = '';
-    paints.forEach(function (p, i) {
+    PAINTS.forEach(function (p, i) {
       var li = h('li'), sw = h('i');
       sw.style.background = p.hex;
       li.appendChild(sw); li.appendChild(h('span', '', p.name)); li.appendChild(h('span', 'pct', best.w[i] + '%'));
@@ -222,8 +198,7 @@
     dom.dbgStats.innerHTML = '';
     [
       'Score ' + pct(best.dE) + '   (Oklab distance ' + best.dE.toFixed(4) + ')' + flags,
-      'Triad: ' + paints.slice(0, 3).map(function (p) { return p.name; }).join(' / '),
-      (fast ? 'Live preview' : 'Full solve') + ' in ' + ms.toFixed(0) + ' ms over ' + allMixers().length + ' triads',
+      (fast ? 'Live preview' : 'Full solve') + ' in ' + ms.toFixed(0) + ' ms over ' + PAINTS.length + ' paints',
     ].forEach(function (t) { dom.dbgStats.appendChild(h('div', '', t)); });
   }
 
@@ -236,16 +211,15 @@
   }
 
   // ---------- wiring ----------
-  dom.startBtn.addEventListener('click', function () { startRound(P.getRgb()); });
+  dom.startBtn.addEventListener('click', function () { startRound(P.getRgb(), false); });
   dom.shuffleBtn.addEventListener('click', function () {
-    var t = S.generateTarget(pool());
+    var t = S.generateTarget(MIXER);
     P.setRgb(t.rgb);
-    if (!state.debug) startRound(t.rgb, t.mixer);
+    if (!state.debug) startRound(t.rgb, true);
   });
   dom.submitBtn.addEventListener('click', submit);
   dom.answerBtn.addEventListener('click', reveal);
   dom.debugBtn.addEventListener('click', function () { setDebug(!state.debug); });
-  dom.vibrant.addEventListener('change', scheduleDebug); // normal rounds only read it when a round starts
   P.onInput(scheduleDebug);
 
   updatePanes();
