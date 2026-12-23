@@ -1,5 +1,5 @@
 // Dev-time: renders a sheet of shuffled targets (target | best achievable mix | score) to
-// /tmp/colorfle_shots/targets.png so the shuffle thresholds in js/solver.js can be judged by eye.
+// /tmp/colorfle_shots/targets.png so you can see what the random-RGB shuffle gives and how close the paints get.
 // usage: node tools/targets-sheet.js
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { pathToFileURL } = require('url');
@@ -11,11 +11,11 @@ const MX = PM.paletteMixer;
 let seed = 2024; const rng = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 let cells = '';
 for (let i = 0; i < 80; i++) {
-  const t = S.generateTarget(MX, rng);
+  const t = S.generateTarget(rng);
   const best = S.solve(MX, t.lab);
   const mix = M.mixDisplay(MX, best.w);
   cells += `<div class="c"><div class="p"><i style="background:${C.rgbToHex(t.rgb)}"></i><i style="background:${mix.hex}"></i></div>` +
-    `<div class="s">${S.score(best.dE).toFixed(0)}%${t.source.stretched ? ' stretched' : ''}</div></div>`;
+    `<div class="s">${S.score(best.dE).toFixed(0)}%</div></div>`;
 }
 const html = `<style>body{margin:12px;font:11px system-ui}.g{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}.p{display:flex}.p i{flex:1;height:54px}.s{color:#666}</style>
 <div>Cotman primary mixing set + white + black: left = target, right = best achievable mix, then score</div><div class="g">${cells}</div>`;

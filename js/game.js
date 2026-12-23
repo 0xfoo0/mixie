@@ -177,10 +177,10 @@
   }
 
   // ---------- normal rounds ----------
-  // rgb: the 8-bit target. knownReachable: shuffled targets are reachable by construction, skip the notice check.
-  function startRound(rgb, knownReachable) {
+  // rgb: the 8-bit target (picked or shuffled: either may be out of the paints' reach, which the notice says).
+  function startRound(rgb) {
     var lab = C.rgbToOklab(rgb);
-    var hopeless = !knownReachable && S.solve(MIXER, lab).dE > CFG.HOPELESS_DE;
+    var hopeless = S.solve(MIXER, lab).dE > CFG.HOPELESS_DE;
     state.round = { target: { rgb: rgb, hex: C.rgbToHex(rgb), lab: lab }, attempts: [], revealed: false };
     dom.targetSwatch.style.background = state.round.target.hex;
     dom.notice.hidden = !hopeless;
@@ -280,11 +280,11 @@
   }
 
   // ---------- wiring ----------
-  dom.startBtn.addEventListener('click', function () { startRound(P.getRgb(), false); });
+  dom.startBtn.addEventListener('click', function () { startRound(P.getRgb()); });
   dom.shuffleBtn.addEventListener('click', function () {
-    var t = S.generateTarget(MIXER);
+    var t = S.generateTarget();
     P.setRgb(t.rgb);
-    if (!state.debug) startRound(t.rgb, true);
+    if (!state.debug) startRound(t.rgb);
   });
   dom.submitBtn.addEventListener('click', function () { submit(false); });
   dom.submitNormBtn.addEventListener('click', function () { submit(true); });

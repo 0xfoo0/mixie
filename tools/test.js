@@ -146,8 +146,12 @@ section('lattice + solver');
   // reachable targets are recovered to ~0 even though 8 paints give many equivalent recipes
   const rng = seeded(7); let worst = 0, sumDE = 0, n = 0;
   for (let i = 0; i < 40; i++) {
-    const t = S.generateTarget(MX, rng);
-    const w = t.source.w, lab = M.mixDisplay(MX, w).lab; // un-stretched colour of the source mix
+    // a reachable target: a random mix of 1-3 primaries plus maybe some white and black
+    const w = [0, 0, 0, 0, 0, 0, 0, 0], k = 1 + Math.floor(rng() * 3);
+    for (let j = 0; j < k; j++) w[Math.floor(rng() * 6)] += 1 + Math.floor(rng() * 40);
+    if (rng() < 0.6) w[6] = Math.floor(rng() * 60);
+    if (rng() < 0.2) w[7] = Math.floor(rng() * 15);
+    const lab = M.mixDisplay(MX, w).lab;
     const sol = S.solve(MX, lab);
     worst = Math.max(worst, sol.dE); sumDE += sol.dE; n++;
   }
@@ -181,23 +185,24 @@ section('reachability thresholds');
 
 section('shuffle');
 {
-  const rng = seeded(42);
-  let bad = 0, stretched = 0, N = 300, maxDE = 0, minL = 9, maxL = 0, short = 0;
-  const t0 = Date.now(), seen = new Set();
+  // A shuffled target is just a random colour: R, G and B drawn independently and uniformly from 0..255.
+  const rng = seeded(42), N = 6000, ch = [[], [], []];
   for (let i = 0; i < N; i++) {
-    const t = S.generateTarget(MX, rng);
-    maxDE = Math.max(maxDE, t.bestDE);
-    minL = Math.min(minL, t.lab[0]); maxL = Math.max(maxL, t.lab[0]);
-    if (t.bestDE > PM.config.SHUFFLE_MAX_DE) bad++;
-    if (t.source.stretched) stretched++;
-    if (S.score(S.solve(MX, t.lab).dE) < 95) short++;
-    t.source.w.forEach((v, k) => { if (v) seen.add(k); });
+    const t = S.generateTarget(rng);
+    t.rgb.forEach((v, k) => ch[k].push(v));
+    if (i < 50) ok(Math.abs(C.labDist(t.lab, C.rgbToOklab(t.rgb))) < 1e-12, 'lab is the Oklab of the rgb');
   }
-  console.log('  ' + N + ' targets in ' + (Date.now() - t0) + 'ms; stretched ' + stretched + '; maxBestDE ' + maxDE.toFixed(3) + '; L ' + minL.toFixed(2) + '-' + maxL.toFixed(2) + '; best mix <95%: ' + Math.round(short / N * 100) + '%');
-  ok(bad === 0, 'all shuffled targets within SHUFFLE_MAX_DE');
-  ok(minL >= PM.config.MIN_L - 0.02 && maxL <= PM.config.MAX_L + 0.02, 'shuffled lightness within bounds');
-  ok(stretched > N * 0.2, 'some targets are stretched', stretched);
-  ok(seen.size === 8, 'every one of the 8 paints is used by some shuffled target', [...seen]);
+  ok(ch.every((a) => a.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)), 'every channel is a whole number in 0..255');
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  ok(ch.every((a) => Math.abs(mean(a) - 127.5) < 4), 'every channel averages about 127.5', ch.map((a) => mean(a).toFixed(1)));
+  ok(ch.every((a) => Math.min(...a) <= 2 && Math.max(...a) >= 253), 'every channel reaches both ends of 0..255');
+  const hist = (a) => { const h = new Array(8).fill(0); a.forEach((v) => h[v >> 5]++); return h; };
+  ok(ch.every((a) => hist(a).every((n) => Math.abs(n / N - 0.125) < 0.02)), 'every channel is flat across 8 equal bins', ch.map((a) => hist(a).map((n) => (n / N).toFixed(2)).join(' ')));
+  const corr = (a, b) => { const ma = mean(a), mb = mean(b); let sab = 0, sa = 0, sb = 0; a.forEach((v, i) => { sab += (v - ma) * (b[i] - mb); sa += (v - ma) ** 2; sb += (b[i] - mb) ** 2; }); return sab / Math.sqrt(sa * sb); };
+  ok(Math.abs(corr(ch[0], ch[1])) < 0.05 && Math.abs(corr(ch[0], ch[2])) < 0.05 && Math.abs(corr(ch[1], ch[2])) < 0.05, 'the three channels are independent', [corr(ch[0], ch[1]), corr(ch[0], ch[2]), corr(ch[1], ch[2])].map((v) => v.toFixed(3)));
+  const a1 = S.generateTarget(seeded(5)).rgb.join(), a2 = S.generateTarget(seeded(5)).rgb.join();
+  ok(a1 === a2, 'the same rng gives the same target');
+  ok(S.generateTarget().rgb.length === 3, 'works with no rng argument (Math.random)');
 }
 
 section('performance');

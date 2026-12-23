@@ -200,6 +200,18 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const seen = new Set();
     for (let i = 0; i < 12; i++) { await page.click('#shuffleBtn'); await waitQuiz(); seen.add(await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor)); }
     ok(seen.size >= 10, 'shuffle gives different targets', seen.size);
+    // the target is just three independent random channel values: stub Math.random to check exactly
+    const stub = (seq) => page.evaluate((seq) => { window.__rand = Math.random; let i = 0; Math.random = () => seq[i++ % seq.length]; }, seq);
+    const unstub = () => page.evaluate(() => { Math.random = window.__rand; });
+    await stub([0, 0.9999, 0.5]);
+    await page.click('#shuffleBtn'); await waitQuiz();
+    ok((await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor)) === 'rgb(0, 255, 128)', 'random numbers 0, 0.9999, 0.5 give R=0, G=255, B=128', await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor));
+    ok((await rgbFields()).join() === '0,255,128', 'and the picker shows the same colour', await rgbFields());
+    ok(await visible('#notice') && /outside what these paints can mix/.test(await text('#notice')), 'a shuffled colour the paints cannot reach gets the "outside the paints\' reach" notice');
+    await stub([0.5, 0.5, 0.5]);
+    await page.click('#shuffleBtn'); await waitQuiz();
+    ok((await rgbFields()).join() === '128,128,128' && !(await visible('#notice')), 'a reachable shuffled colour (mid grey) gets no notice', await rgbFields());
+    await unstub();
     await shot('03-shuffle-round');
   }
 
