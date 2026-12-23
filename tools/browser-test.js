@@ -233,7 +233,8 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(!rows[0].cls.includes('answer') && !/rgb\(0, 0, 0\)/.test(rows[0].border), 'attempt rows have no black outline', rows[0].border);
     ok(parseFloat(rows[2].score) >= Math.max(parseFloat(rows[0].score), parseFloat(rows[1].score)) - 1e-9, 'answer never scores below the player\'s attempts', rows.map((r) => r.score));
     ok((await submitDisabled()) && (await page.$eval('#answerBtn', (e) => e.disabled)), 'buttons disabled after the answer');
-    ok(await page.$$eval('#mixRows input.slider', (e) => e.every((s) => s.disabled && +s.value === 0)), 'sliders are locked and cleared after the round ends');
+    const ansBar = await page.$eval('#rows .row.answer .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
+    ok((await mixW()).join() === ansBar.join() && await page.$$eval('#mixRows input.slider', (e) => e.every((x) => !x.disabled)), 'after the answer the sliders are live again and start at the answer (the unfinished mix is replaced)', [await mixW(), ansBar]);
     const answerMini = await page.$eval('#rows .row.answer .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
     ok(answerMini.length === 8 && answerMini.reduce((a, b) => a + b, 0) === 100, 'answer row shows eight paint shares summing to 100', answerMini);
     await shot('02-answer-revealed');
@@ -259,6 +260,63 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   await waitQuiz();
   await page.click('#answerBtn');
   ok((await page.$$eval('#rows .row', (e) => e.length)) === 1, 'answer can be revealed before any mix was submitted');
+
+  section('experimenting after the answer');
+  {
+    await typeInto('#fHex', '#3CA050');
+    await page.click('#startBtn');
+    await waitQuiz();
+    ok(!(await page.$eval('#livePreview', (e) => e.checked)), 'precondition: the live preview checkbox is off');
+    ok(!(await visible('#previewCol')), 'no preview before the answer (checkbox off)');
+    await build({ [LEMON]: 30 }); // an unfinished mix of the player's own
+    await page.click('#answerBtn');
+    const w0 = await mixW();
+    const ansBar = await page.$eval('#rows .row.answer .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
+    const hexOf = (sel) => page.$eval(sel, (e) => { const c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); });
+    ok(w0.join() === ansBar.join() && w0.reduce((a, b) => a + b, 0) === 100, 'sliders are set to the answer (replacing the unfinished mix)', [w0, ansBar]);
+    ok(await page.$$eval('#mixRows input.slider', (e) => e.every((x) => !x.disabled)), 'every slider can be used');
+    ok(await visible('#previewCol') && (await text('#previewCaption')) === 'Preview (temporary)', 'a temporary preview appears although the checkbox is off, captioned as temporary', await text('#previewCaption'));
+    const answerSwatch = await hexOf('#rows .row.answer .pair .sw');
+    const prev0 = await hexOf('#previewSwatch');
+    ok(prev0 === answerSwatch, 'at first the preview shows exactly the answer colour', [prev0, answerSwatch]);
+    ok(/Round finished/.test(await budget()), 'the budget line says the round is over, not "ready to submit"', await budget());
+    ok(await submitDisabled() && await page.$eval('#submitNormBtn', (e) => e.disabled) && await page.$eval('#answerBtn', (e) => e.disabled), 'submitting is still off: the round is over');
+
+    // experiment: take 10 points off the biggest share; the freed budget can go to another paint, but no more than that
+    const big = w0.indexOf(Math.max(...w0.slice(0, 6)));
+    const idle = w0.findIndex((v, i) => v === 0 && i !== big && i < 6);
+    await setSlider(big, w0[big] - 10);
+    ok((await sliderVal(big)) === w0[big] - 10 && (await hexOf('#previewSwatch')) !== prev0, 'moving a slider changes the preview live', [await sliderVal(big), await hexOf('#previewSwatch')]);
+    ok((await cap(idle)) === 10, 'the 100% budget still caps the other sliders (10 points freed -> cap 10)', await cap(idle));
+    await setSlider(idle, 50);
+    ok((await sliderVal(idle)) === 10, 'forcing a slider past the cap is clamped', await sliderVal(idle));
+    const prev1 = await hexOf('#previewSwatch');
+    ok(prev1 === await page.evaluate((w) => PM.mix.mixDisplay(PM.paletteMixer, w).hex.toUpperCase(), await mixW()), 'the preview is the mix of the current slider values', prev1);
+    // nothing can be submitted, even by forcing it
+    const rowsBefore = await page.$$eval('#rows .row', (e) => e.length);
+    await page.evaluate(() => { PM.game.submit(false); PM.game.submit(true); });
+    ok((await page.$$eval('#rows .row', (e) => e.length)) === rowsBefore, 'forcing a submit after the answer adds no row');
+
+    // with the checkbox ticked it is the ordinary preview (one preview, plain caption)
+    await page.click('#livePreview');
+    ok((await text('#previewCaption')) === 'Preview' && (await page.$$eval('#previewCol', (e) => e.length)) === 1 && (await hexOf('#previewSwatch')) === prev1, 'with the checkbox on there is just the normal preview');
+    await page.click('#livePreview');
+    ok(await visible('#previewCol') && (await text('#previewCaption')) === 'Preview (temporary)', 'unticking it leaves the temporary one in place');
+
+    // watercolor mode works on the experiment too: white becomes automatic
+    await page.click('#watercolor');
+    const wi = await page.$eval(`.mix-row[data-i="${WHITE}"] input`, (e) => e.disabled);
+    ok(wi && (await mixW()).reduce((a, b) => a + b, 0) === 100, 'watercolor mode: the white slider turns automatic and the total stays 100', await mixW());
+    await page.click('#watercolor');
+
+    // the next round starts clean
+    await page.click('#startBtn');
+    await waitQuiz();
+    ok(!(await visible('#previewCol')), 'a new round: the temporary preview is gone (checkbox off)');
+    ok((await mixW()).every((v) => v === 0) && (await budget()) === 'Remaining 100%' && await page.$$eval('#mixRows input.slider', (e) => e.every((x) => !x.disabled)), 'a new round: sliders back at 0 and usable, budget open', [await mixW(), await budget()]);
+    ok((await page.$$eval('#rows .row', (e) => e.length)) === 0, 'a new round: history is empty');
+    await page.click('#answerBtn');
+  }
 
   section('shuffle');
   {

@@ -13,7 +13,7 @@
     idle: $('idle'), quiz: $('quiz'), debugPane: $('debugPane'),
     startBtn: $('startBtn'), shuffleBtn: $('shuffleBtn'), debugBtn: $('debugBtn'),
     targetSwatch: $('targetSwatch'), notice: $('notice'), livePreview: $('livePreview'), watercolor: $('watercolor'),
-    previewCol: $('previewCol'), previewSwatch: $('previewSwatch'),
+    previewCol: $('previewCol'), previewSwatch: $('previewSwatch'), previewCaption: $('previewCaption'),
     mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), submitNormBtn: $('submitNormBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
     dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgRows: $('dbgRows'), dbgStats: $('dbgStats'),
   };
@@ -65,7 +65,7 @@
   // 100 - (all the other sliders), moves by itself as they change, and cannot be touched. Only the paint
   // sliders count against the budget, and getWeights() returns the effective weights including that white.
   function MixPanel(onChange, auto) {
-    var n = PAINTS.length, w = PAINTS.map(function () { return 0; }), rows = [], locked = false;
+    var n = PAINTS.length, w = PAINTS.map(function () { return 0; }), rows = [];
     dom.mixRows.innerHTML = '';
 
     function paintTotal() { var t = 0; for (var i = 0; i < n; i++) if (i !== WHITE) t += w[i]; return t; }
@@ -75,7 +75,7 @@
     // effective weights: in auto-white mode the white is whatever the paints leave of 100
     function weights() {
       var e = w.slice();
-      if (auto && !locked) e[WHITE] = 100 - paintTotal();
+      if (auto) e[WHITE] = 100 - paintTotal();
       return e;
     }
     function cap(i) {
@@ -88,9 +88,9 @@
       rows.forEach(function (r, i) {
         var c = cap(i), isAutoWhite = auto && i === WHITE;
         r.input.value = e[i];
-        r.draw(e[i] / 100, c / 100, c < 100 && !isAutoWhite && !locked); // no bar when the whole budget is open
+        r.draw(e[i] / 100, c / 100, c < 100 && !isAutoWhite); // no bar when the whole budget is open
         r.input.setAttribute('aria-valuetext', e[i] + (isAutoWhite ? '% (set automatically)' : '% (at most ' + c + '%)'));
-        r.input.disabled = locked || isAutoWhite;
+        r.input.disabled = isAutoWhite;
         r.val.textContent = e[i] + '%';
         if (r.auto) r.auto.hidden = !isAutoWhite;
       });
@@ -100,7 +100,7 @@
     PAINTS.forEach(function (p, i) {
       var r = paintRow(i, i === WHITE), input = r.input;
       input.addEventListener('input', function () { // clamp to what the budget allows, wherever the user dragged to
-        if (locked || (auto && i === WHITE)) { refresh(); return; } // a disabled control can still be sent events by scripts: ignore them and put the slider back
+        if (auto && i === WHITE) { refresh(); return; } // a disabled control can still be sent events by scripts: ignore them and put the slider back
         w[i] = Math.max(0, Math.min(cap(i), Math.round(Number(input.value))));
         refresh();
       });
@@ -112,8 +112,8 @@
     return {
       getWeights: weights, total: total, cap: cap,
       reset: function () { w = w.map(function () { return 0; }); refresh(); },
-      isLocked: function () { return locked; },
-      setLocked: function (v) { locked = v; refresh(); },
+      // put the sliders at these weights (used to start from the answer); in auto-white mode the white follows from the rest
+      setWeights: function (v) { w = v.slice(); if (auto) w[WHITE] = 0; refresh(); },
       // switch the white slider between manual and automatic; a manual white value does not survive the switch
       setAuto: function (v) { if (v === auto) return; auto = v; w[WHITE] = 0; refresh(); },
     };
@@ -153,7 +153,7 @@
     var m = state.mix, w = m.getWeights();
     return watercolor() ? w : normalized(w);
   }
-  function roundOpen() { var m = state.mix; return !!(state.round && !state.round.revealed && m && !m.isLocked()); }
+  function roundOpen() { return !!(state.round && !state.round.revealed && state.mix); }
   function canSubmit() {
     var m = state.mix;
     if (!roundOpen()) return false;
@@ -163,7 +163,9 @@
   function canSubmitNormalized() { return roundOpen() && state.mix.total() > 0; }
   function updateBudget() {
     var m = state.mix, text = '', ready = false;
-    if (m && !m.isLocked()) {
+    if (state.round && state.round.revealed) {
+      text = 'Round finished: the sliders start at the answer, experiment freely';
+    } else if (m) {
       var t = m.total(), left = 100 - t;
       if (watercolor()) { text = t === 0 ? 'Set some paint' : left === 0 ? 'Ready to submit' : 'Adds ' + left + '% white'; ready = t > 0; }
       else { text = left === 0 ? 'Ready to submit' : 'Remaining ' + left + '%'; ready = left === 0; }
@@ -174,11 +176,14 @@
   // Live preview: the colour the current slider values give. Normal mode scales whatever is set up to 100%
   // (the mixer only cares about ratios, so ultramarine 50 previews as ultramarine 100); watercolor mode pads
   // with white instead. Nothing is shown while every slider is at 0.
+  // After the answer has been shown the preview is on whatever the checkbox says (it is how you see what your
+  // experiments with the sliders give), until the next round starts.
   function updatePreview() {
-    var on = dom.livePreview.checked;
+    var ticked = dom.livePreview.checked, on = ticked || !!(state.round && state.round.revealed);
     dom.previewCol.hidden = !on;
     if (!on) return;
-    var m = state.mix, empty = !m || m.isLocked() || m.total() === 0;
+    dom.previewCaption.textContent = ticked ? 'Preview' : 'Preview (temporary)';
+    var m = state.mix, empty = !m || m.total() === 0;
     dom.previewSwatch.classList.toggle('empty', empty);
     dom.previewSwatch.style.background = empty ? '' : M.mixDisplay(MIXER, submissionWeights()).hex;
   }
@@ -245,7 +250,7 @@
     var res = M.mixDisplay(MIXER, sol.w);
     var unreachable = sol.dE > CFG.UNREACHABLE_DE;
     var row = addRow('answer', sol.w, res, sol.dE, unreachable ? 'Closest achievable mix (these paints cannot match the target exactly)' : 'Computed best mix');
-    state.mix.reset(); state.mix.setLocked(true);
+    state.mix.setWeights(sol.w); // sliders stay live, starting from the answer, so it can be experimented with
     dom.answerBtn.disabled = true;
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
