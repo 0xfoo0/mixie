@@ -92,14 +92,11 @@
 
       <div id="debugPane" class="debug-pane" hidden>
         <div class="debug-title">Debug: best achievable mix for the picked colour</div>
-        <div class="debug-body">
-          <div class="debug-swatches">
-            <div><div id="dbgTarget" class="dbg-swatch"></div><div class="caption">Target</div></div>
-            <div><div id="dbgMix" class="dbg-swatch"></div><div class="caption">Best mix</div></div>
-          </div>
-          <div id="dbgPie" class="pie" role="img" aria-label="Proportions of the best mix"></div>
-          <ul id="dbgLegend" class="legend"></ul>
+        <div class="debug-swatches">
+          <div><div id="dbgTarget" class="dbg-swatch"></div><div class="caption">Target</div></div>
+          <div><div id="dbgMix" class="dbg-swatch"></div><div class="caption">Best mix</div></div>
         </div>
+        <div id="dbgRows" class="mix-rows frozen" aria-label="Best mix (read-only sliders)"></div>
         <div id="dbgStats" class="debug-stats"></div>
       </div>
     </section>

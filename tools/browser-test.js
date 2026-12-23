@@ -436,18 +436,44 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(!(await visible('#startBtn')), 'Start button is hidden in debug mode');
     await dragOn('#sv', 0.3, 0.5, 0.8, 0.3);
     await page.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent), { timeout: 5000 });
+    const readRows = () => page.evaluate(() => [...document.querySelectorAll('#dbgRows .mix-row')].map((r) => ({
+      name: r.querySelector('.name span').textContent,
+      value: +r.querySelector('input').value,
+      label: r.querySelector('.val').textContent,
+      disabled: r.querySelector('input').disabled,
+      unused: r.classList.contains('unused'),
+    })));
     const dbg = await page.evaluate(() => ({
-      pie: document.getElementById('dbgPie').style.background,
-      legend: [...document.querySelectorAll('#dbgLegend li')].map((li) => li.textContent),
       stats: document.getElementById('dbgStats').textContent,
       tgt: getComputedStyle(document.getElementById('dbgTarget')).backgroundColor,
+      pie: document.querySelectorAll('#dbgPie, .pie, #dbgLegend').length,
     }));
-    ok(/conic-gradient/.test(dbg.pie), 'pie chart is a conic-gradient', dbg.pie);
-    ok(dbg.legend.length === 8, 'legend lists the eight paints', dbg.legend);
-    const total = dbg.legend.reduce((a, l) => a + parseInt(l.match(/(\d+)%$/)[1], 10), 0);
-    ok(total === 100, 'legend percentages sum to 100', total);
+    let rows = await readRows();
+    ok(dbg.pie === 0, 'there is no pie chart or legend any more', dbg.pie);
+    ok(rows.length === 8 && rows.map((r) => r.name).join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Cadmium Yellow Hue|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'one row per paint, in palette order, in the same style as the mixer', rows.map((r) => r.name));
+    ok(rows.every((r) => r.disabled), 'every debug slider is frozen (disabled)');
+    ok(rows.every((r) => r.label === r.value + '%'), 'each slider has its percentage to the right', rows);
+    ok(rows.reduce((a, r) => a + r.value, 0) === 100, 'the shares sum to 100', rows.map((r) => r.value));
+    const expectedW = await page.evaluate(() => PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
+    ok(rows.map((r) => r.value).join() === expectedW.join(), 'the sliders show exactly the solver\'s best mix', [rows.map((r) => r.value), expectedW]);
+    ok(rows.every((r) => r.unused === (r.value === 0)), 'paints the best mix does not use are dimmed');
+    ok((await page.$$eval('#dbgRows .mix-row .temp:not(.auto)', (e) => e.length)) === 6, 'the warm/cool tags are shown here too');
+    // frozen: neither the mouse nor the keyboard can move them
+    const used = rows.findIndex((r) => r.value > 0);
+    const sb = await (await page.$(`#dbgRows .mix-row[data-i="${used}"] input`)).boundingBox();
+    await page.mouse.move(sb.x + sb.width * 0.5, sb.y + sb.height / 2);
+    await page.mouse.down(); await page.mouse.move(sb.x + sb.width - 3, sb.y + sb.height / 2, { steps: 6 }); await page.mouse.up();
+    await page.keyboard.press('ArrowRight');
+    ok(JSON.stringify((await readRows()).map((r) => r.value)) === JSON.stringify(rows.map((r) => r.value)), 'dragging or pressing keys on a debug slider changes nothing');
+    // and they follow the picker
+    await typeInto('#fHex', '#B02A60');
+    await page.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent), { timeout: 5000 });
+    const rows2 = await readRows();
+    const expected2 = await page.evaluate(() => PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
+    ok(rows2.map((r) => r.value).join() === expected2.join() && rows2.map((r) => r.value).join() !== rows.map((r) => r.value).join(), 'the sliders move when the picked colour changes', [rows2.map((r) => r.value), expected2]);
     const [r, g, b] = await rgbFields();
-    ok(dbg.tgt === `rgb(${r}, ${g}, ${b})`, 'debug target swatch follows the picker', [dbg.tgt, r, g, b]);
+    const tgtNow = await page.$eval('#dbgTarget', (e) => getComputedStyle(e).backgroundColor);
+    ok(tgtNow === `rgb(${r}, ${g}, ${b})` && dbg.tgt !== tgtNow, 'debug target swatch follows the picker', [tgtNow, r, g, b]);
     ok(/Score \d+\.\d%/.test(dbg.stats), 'debug shows the score', dbg.stats);
     const ms = +dbg.stats.match(/Full solve in (\d+) ms/)[1];
     console.log('  full solve in browser:', ms, 'ms');
@@ -456,7 +482,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const hexBefore = await val('#fHex');
     await page.click('#shuffleBtn');
     await new Promise((r) => setTimeout(r, 500));
-    ok((await val('#fHex')) !== hexBefore && (await page.$$eval('#dbgLegend li', (e) => e.length)) === 8, 'shuffle in debug mode shows the result at once');
+    ok((await val('#fHex')) !== hexBefore && (await page.$$eval('#dbgRows .mix-row', (e) => e.length)) === 8, 'shuffle in debug mode shows the result at once');
     ok(!(await visible('#quiz')), 'shuffle in debug does not start a normal round');
     await page.click('#debugBtn');
     ok(await visible('#quiz') && !(await visible('#debugPane')), 'leaving debug restores the round in progress');

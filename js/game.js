@@ -15,7 +15,7 @@
     targetSwatch: $('targetSwatch'), notice: $('notice'), livePreview: $('livePreview'), watercolor: $('watercolor'),
     previewCol: $('previewCol'), previewSwatch: $('previewSwatch'),
     mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), submitNormBtn: $('submitNormBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
-    dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgPie: $('dbgPie'), dbgLegend: $('dbgLegend'), dbgStats: $('dbgStats'),
+    dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgRows: $('dbgRows'), dbgStats: $('dbgStats'),
   };
 
   var state = { debug: false, round: null, mix: null };
@@ -28,6 +28,24 @@
   }
   function textOn(hex) { return C.rgbToOklab(C.hexToRgb(hex))[0] > 0.62 ? '#111' : '#fff'; }
   function pct(dE) { return S.score(dE).toFixed(1) + '%'; }
+
+  // One paint's row: colour dot, name, warm/cool tag, slider, percent. The mixer uses it live; debug mode uses it frozen.
+  function paintRow(i, withAutoTag) {
+    var p = PAINTS[i], row = h('div', 'mix-row'), name = h('div', 'name'), dot = h('i'), input = document.createElement('input');
+    row.setAttribute('data-i', i);
+    dot.style.background = p.hex;
+    name.appendChild(dot); name.appendChild(h('span', '', p.name));
+    if (p.temp) name.appendChild(h('small', 'temp', p.temp));
+    var autoTag = null;
+    if (withAutoTag) { autoTag = h('small', 'temp auto', 'auto'); autoTag.title = 'Watercolor mode: white fills whatever the paints leave of 100%'; name.appendChild(autoTag); }
+    name.title = (p.pigments || '') + ' - masstone colour source: ' + p.confidence;
+    input.type = 'range'; input.className = 'slider'; input.min = 0; input.max = 100; input.step = 1; input.value = 0;
+    input.style.setProperty('--paint', p.hex);
+    input.setAttribute('aria-label', p.name + ' share');
+    var val = h('span', 'val');
+    row.appendChild(name); row.appendChild(input); row.appendChild(val);
+    return { row: row, input: input, val: val, auto: autoTag };
+  }
 
   // ---------- mix panel: one capped slider per paint ----------
   // Every slider starts at 0. A slider can only go as high as the budget the others leave (100 - their
@@ -70,26 +88,14 @@
     }
 
     PAINTS.forEach(function (p, i) {
-      var row = h('div', 'mix-row'), name = h('div', 'name'), dot = h('i'), input = document.createElement('input');
-      row.setAttribute('data-i', i);
-      dot.style.background = p.hex;
-      name.appendChild(dot); name.appendChild(h('span', '', p.name));
-      if (p.temp) name.appendChild(h('small', 'temp', p.temp));
-      var autoTag = null;
-      if (i === WHITE) { autoTag = h('small', 'temp auto', 'auto'); autoTag.title = 'Watercolor mode: white fills whatever the paints leave of 100%'; name.appendChild(autoTag); }
-      name.title = (p.pigments || '') + ' - masstone colour source: ' + p.confidence;
-      input.type = 'range'; input.className = 'slider'; input.min = 0; input.max = 100; input.step = 1; input.value = 0;
-      input.style.setProperty('--paint', p.hex);
-      input.setAttribute('aria-label', p.name + ' share');
-      var val = h('span', 'val');
+      var r = paintRow(i, i === WHITE), input = r.input;
       input.addEventListener('input', function () { // clamp to what the budget allows, wherever the user dragged to
         if (locked || (auto && i === WHITE)) { refresh(); return; } // a disabled control can still be sent events by scripts: ignore them and put the slider back
         w[i] = Math.max(0, Math.min(cap(i), Math.round(Number(input.value))));
         refresh();
       });
-      row.appendChild(name); row.appendChild(input); row.appendChild(val);
-      dom.mixRows.appendChild(row);
-      rows.push({ row: row, input: input, val: val, auto: autoTag });
+      dom.mixRows.appendChild(r.row);
+      rows.push(r);
     });
 
     refresh();
@@ -236,7 +242,18 @@
   }
 
   // ---------- debug mode ----------
-  var dbg = { raf: 0, timer: 0 };
+  var dbg = { raf: 0, timer: 0 }, dbgRows = null;
+  // the same rows as the mixer, but read-only: every slider is disabled and only ever set by the solver
+  function buildDebugRows() {
+    dom.dbgRows.innerHTML = '';
+    dbgRows = PAINTS.map(function (p, i) {
+      var r = paintRow(i, false);
+      r.input.disabled = true; r.input.tabIndex = -1;
+      r.input.style.setProperty('--c', 1); // no hatched "unavailable" part: nothing here is capped, it is just a readout
+      dom.dbgRows.appendChild(r.row);
+      return r;
+    });
+  }
   function scheduleDebug() {
     if (!state.debug || dbg.raf) return;
     dbg.raf = requestAnimationFrame(function () {
@@ -253,15 +270,14 @@
     var res = M.mixDisplay(MIXER, best.w);
     dom.dbgTarget.style.background = C.rgbToHex(rgb);
     dom.dbgMix.style.background = res.hex;
-    var acc = 0, stops = [];
-    best.w.forEach(function (v, i) { stops.push(PAINTS[i].hex + ' ' + acc + '% ' + (acc + v) + '%'); acc += v; });
-    dom.dbgPie.style.background = 'conic-gradient(' + stops.join(', ') + ')';
-    dom.dbgLegend.innerHTML = '';
-    PAINTS.forEach(function (p, i) {
-      var li = h('li'), sw = h('i');
-      sw.style.background = p.hex;
-      li.appendChild(sw); li.appendChild(h('span', '', p.name)); li.appendChild(h('span', 'pct', best.w[i] + '%'));
-      dom.dbgLegend.appendChild(li);
+    if (!dbgRows) buildDebugRows();
+    best.w.forEach(function (v, i) { // the best mix, shown on frozen sliders
+      var r = dbgRows[i];
+      r.input.value = v;
+      r.input.style.setProperty('--v', v / 100);
+      r.input.setAttribute('aria-valuetext', v + '%');
+      r.val.textContent = v + '%';
+      r.row.classList.toggle('unused', v === 0);
     });
     var flags = best.dE > CFG.HOPELESS_DE ? ' - well outside the paints\' reach' : best.dE > CFG.UNREACHABLE_DE ? ' - closest achievable, not an exact match' : '';
     dom.dbgStats.innerHTML = '';
