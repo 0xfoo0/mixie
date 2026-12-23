@@ -1,19 +1,20 @@
-// Round state, the mix sliders, history/answer rows, Start/Shuffle/Show answer, debug mode.
+// Round state, the mix sliders, live preview, watercolor mode, history/answer rows, Start/Shuffle/Show answer, debug mode.
 (function () {
   var PM = (window.PM = window.PM || {});
   var C = PM.color, S = PM.solver, M = PM.mix, P = PM.picker, CFG = PM.config;
 
-  var MAX_ATTEMPTS = 6;                  // mixes allowed per round (the answer is revealed after the last)
   var DEBUG_IDLE_MS = 180;               // after the last picker change, re-solve at full accuracy
 
   var PAINTS = PM.palette, MIXER = PM.paletteMixer; // the fixed palette: 6 chromatic primaries, white, black
+  var WHITE = PAINTS.map(function (p) { return p.family; }).indexOf('white');
 
   var $ = function (id) { return document.getElementById(id); };
   var dom = {
     idle: $('idle'), quiz: $('quiz'), debugPane: $('debugPane'),
     startBtn: $('startBtn'), shuffleBtn: $('shuffleBtn'), debugBtn: $('debugBtn'),
-    targetSwatch: $('targetSwatch'), counter: $('counter'), notice: $('notice'),
-    mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
+    targetSwatch: $('targetSwatch'), notice: $('notice'), livePreview: $('livePreview'), watercolor: $('watercolor'),
+    previewCol: $('previewCol'), previewSwatch: $('previewSwatch'),
+    mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), submitNormBtn: $('submitNormBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
     dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgPie: $('dbgPie'), dbgLegend: $('dbgLegend'), dbgStats: $('dbgStats'),
   };
 
@@ -31,26 +32,40 @@
   // ---------- mix panel: one capped slider per paint ----------
   // Every slider starts at 0. A slider can only go as high as the budget the others leave (100 - their
   // total), so the total can never exceed 100. Whole percents.
-  function MixPanel(onChange) {
+  // Watercolor ("auto white") mode: the white slider is not the user's any more. It always shows
+  // 100 - (all the other sliders), moves by itself as they change, and cannot be touched. Only the paint
+  // sliders count against the budget, and getWeights() returns the effective weights including that white.
+  function MixPanel(onChange, auto) {
     var n = PAINTS.length, w = PAINTS.map(function () { return 0; }), rows = [], locked = false;
     dom.mixRows.innerHTML = '';
 
-    function total() { return w.reduce(function (a, b) { return a + b; }, 0); }
-    function cap(i) { return 100 - (total() - w[i]); }
+    function paintTotal() { var t = 0; for (var i = 0; i < n; i++) if (i !== WHITE) t += w[i]; return t; }
+    function sum() { return w.reduce(function (a, b) { return a + b; }, 0); }
+    // what the user has set: all sliders normally, only the paints in auto-white mode
+    function total() { return auto ? paintTotal() : sum(); }
+    // effective weights: in auto-white mode the white is whatever the paints leave of 100
+    function weights() {
+      var e = w.slice();
+      if (auto && !locked) e[WHITE] = 100 - paintTotal();
+      return e;
+    }
+    function cap(i) {
+      if (auto && i === WHITE) return weights()[WHITE]; // fixed: it cannot move
+      return 100 - ((auto ? paintTotal() : sum()) - w[i]);
+    }
 
     function refresh() {
+      var e = weights();
       rows.forEach(function (r, i) {
-        var c = cap(i);
-        r.input.value = w[i];
-        r.input.style.setProperty('--v', w[i] / 100);
+        var c = cap(i), isAutoWhite = auto && i === WHITE;
+        r.input.value = e[i];
+        r.input.style.setProperty('--v', e[i] / 100);
         r.input.style.setProperty('--c', c / 100);
-        r.input.setAttribute('aria-valuetext', w[i] + '% (at most ' + c + '%)');
-        r.input.disabled = locked;
-        r.val.textContent = w[i] + '%';
+        r.input.setAttribute('aria-valuetext', e[i] + (isAutoWhite ? '% (set automatically)' : '% (at most ' + c + '%)'));
+        r.input.disabled = locked || isAutoWhite;
+        r.val.textContent = e[i] + '%';
+        if (r.auto) r.auto.hidden = !isAutoWhite;
       });
-      var left = 100 - total();
-      dom.budget.textContent = locked ? '' : left === 0 ? 'Ready to submit' : 'Remaining ' + left + '%';
-      dom.budget.classList.toggle('ready', !locked && left === 0);
       onChange();
     }
 
@@ -60,27 +75,32 @@
       dot.style.background = p.hex;
       name.appendChild(dot); name.appendChild(h('span', '', p.name));
       if (p.temp) name.appendChild(h('small', 'temp', p.temp));
+      var autoTag = null;
+      if (i === WHITE) { autoTag = h('small', 'temp auto', 'auto'); autoTag.title = 'Watercolor mode: white fills whatever the paints leave of 100%'; name.appendChild(autoTag); }
       name.title = (p.pigments || '') + ' - masstone colour source: ' + p.confidence;
       input.type = 'range'; input.className = 'slider'; input.min = 0; input.max = 100; input.step = 1; input.value = 0;
       input.style.setProperty('--paint', p.hex);
       input.setAttribute('aria-label', p.name + ' share');
       var val = h('span', 'val');
       input.addEventListener('input', function () { // clamp to what the budget allows, wherever the user dragged to
-        if (locked) return;
+        if (locked || (auto && i === WHITE)) { refresh(); return; } // a disabled control can still be sent events by scripts: ignore them and put the slider back
         w[i] = Math.max(0, Math.min(cap(i), Math.round(Number(input.value))));
         refresh();
       });
       row.appendChild(name); row.appendChild(input); row.appendChild(val);
       dom.mixRows.appendChild(row);
-      rows.push({ row: row, input: input, val: val });
+      rows.push({ row: row, input: input, val: val, auto: autoTag });
     });
 
     refresh();
     return {
-      getWeights: function () { return w.slice(); }, total: total, cap: cap,
+      getWeights: weights, total: total, cap: cap,
       reset: function () { w = w.map(function () { return 0; }); refresh(); },
-      isReady: function () { return !locked && total() === 100; },
+      isLocked: function () { return locked; },
       setLocked: function (v) { locked = v; refresh(); },
+      isAuto: function () { return auto; },
+      // switch the white slider between manual and automatic; a manual white value does not survive the switch
+      setAuto: function (v) { if (v === auto) return; auto = v; w[WHITE] = 0; refresh(); },
     };
   }
 
@@ -90,10 +110,64 @@
       var s = h('div', 'seg', w[i] >= 8 ? w[i] + '%' : '');
       s.style.flex = '0 0 ' + w[i] + '%'; s.style.background = p.hex; s.style.color = textOn(p.hex);
       s.title = p.name + ' ' + w[i] + '%';
+      if (!w[i]) s.style.borderLeftWidth = '0'; // an empty segment must not leave a divider line behind
       bar.appendChild(s);
     });
     return bar;
   }
+
+  // ---------- what a set of slider values means ----------
+  // Normal mode: the sliders must total exactly 100. Watercolor mode: the white slider is automatic, so paints +
+  // white is always 100 (a diluted wash) and any paint total above 0 can be submitted. Either way the panel hands
+  // back a whole-percent weight vector over all eight paints; these are the weights mixed, shown and scored.
+  function watercolor() { return dom.watercolor.checked; }
+  // Scale weights that do not add up to 100 so that they do, as whole percents (largest-remainder rounding, so the
+  // result sums to exactly 100). The mixer only depends on ratios, so this changes nothing but the bookkeeping.
+  function normalized(w) {
+    var total = w.reduce(function (a, b) { return a + b; }, 0);
+    if (total === 100 || total === 0) return w.slice();
+    var exact = w.map(function (v) { return (v * 100) / total; }), out = exact.map(Math.floor);
+    var left = 100 - out.reduce(function (a, b) { return a + b; }, 0);
+    exact.map(function (v, i) { return [v - out[i], i]; }).sort(function (a, b) { return b[0] - a[0]; })
+      .slice(0, left).forEach(function (p) { out[p[1]]++; });
+    return out;
+  }
+  // The weights the preview shows and both submit buttons submit: watercolor mode pads with white (the panel
+  // already does that), normal mode scales what is set up to 100%.
+  function submissionWeights() {
+    var m = state.mix, w = m.getWeights();
+    return watercolor() ? w : normalized(w);
+  }
+  function roundOpen() { var m = state.mix; return !!(state.round && !state.round.revealed && m && !m.isLocked()); }
+  function canSubmit() {
+    var m = state.mix;
+    if (!roundOpen()) return false;
+    return watercolor() ? m.total() > 0 : m.total() === 100;
+  }
+  // "Submit mix (normalized)": no need to reach 100%, anything above 0 is scaled/padded exactly like the preview
+  function canSubmitNormalized() { return roundOpen() && state.mix.total() > 0; }
+  function updateBudget() {
+    var m = state.mix, text = '', ready = false;
+    if (m && !m.isLocked()) {
+      var t = m.total(), left = 100 - t;
+      if (watercolor()) { text = t === 0 ? 'Set some paint' : left === 0 ? 'Ready to submit' : 'Adds ' + left + '% white'; ready = t > 0; }
+      else { text = left === 0 ? 'Ready to submit' : 'Remaining ' + left + '%'; ready = left === 0; }
+    }
+    dom.budget.textContent = text;
+    dom.budget.classList.toggle('ready', ready);
+  }
+  // Live preview: the colour the current slider values give. Normal mode scales whatever is set up to 100%
+  // (the mixer only cares about ratios, so ultramarine 50 previews as ultramarine 100); watercolor mode pads
+  // with white instead. Nothing is shown while every slider is at 0.
+  function updatePreview() {
+    var on = dom.livePreview.checked;
+    dom.previewCol.hidden = !on;
+    if (!on) return;
+    var m = state.mix, empty = !m || m.isLocked() || m.total() === 0;
+    dom.previewSwatch.classList.toggle('empty', empty);
+    dom.previewSwatch.style.background = empty ? '' : M.mixDisplay(MIXER, submissionWeights()).hex;
+  }
+  function onMixChange() { updateBudget(); updateSubmit(); updatePreview(); }
 
   // ---------- panes ----------
   function updatePanes() {
@@ -111,19 +185,14 @@
     dom.targetSwatch.style.background = state.round.target.hex;
     dom.notice.hidden = !hopeless;
     dom.notice.textContent = hopeless ? 'Heads up: this colour is outside what these paints can mix. Aim for the right hue and brightness; the saturation will fall short.' : '';
-    state.mix = MixPanel(updateSubmit);
     dom.rows.innerHTML = '';
     dom.answerBtn.disabled = false;
-    updateSubmit();
-    updateCounter();
+    state.mix = MixPanel(onMixChange, watercolor());
+    onMixChange(); // (the call made while building the panel saw the previous round's panel)
     updatePanes();
   }
 
-  function updateSubmit() { dom.submitBtn.disabled = !(state.round && !state.round.revealed && state.mix && state.mix.isReady()); }
-  function updateCounter() {
-    var r = state.round;
-    dom.counter.textContent = r.revealed ? 'Round finished' : r.attempts.length + ' / ' + MAX_ATTEMPTS + ' mixes used';
-  }
+  function updateSubmit() { dom.submitBtn.disabled = !canSubmit(); dom.submitNormBtn.disabled = !canSubmitNormalized(); }
 
   function addRow(kind, w, res, dE, label) {
     var r = state.round, row = h('div', 'row' + (kind === 'answer' ? ' answer' : ''));
@@ -139,15 +208,17 @@
     return row;
   }
 
-  function submit() {
+  // Both buttons submit the same kind of thing (the weights the preview shows); they differ in what they accept:
+  // "Submit mix" needs the sliders to be complete (100%, or any paint at all in watercolor mode), the normalized
+  // button takes whatever is set.
+  function submit(normalizedOnly) {
     var r = state.round;
-    if (!r || r.revealed || !state.mix.isReady()) return;
-    var w = state.mix.getWeights(), res = M.mixDisplay(MIXER, w), dE = C.labDist(res.lab, r.target.lab);
+    if (!r || r.revealed || !(normalizedOnly ? canSubmitNormalized() : canSubmit())) return;
+    var set = state.mix.total(), w = submissionWeights(), res = M.mixDisplay(MIXER, w), dE = C.labDist(res.lab, r.target.lab);
+    var label = 'Mix ' + (r.attempts.length + 1) + (!watercolor() && set !== 100 ? ' (normalized from ' + set + '%)' : '');
     r.attempts.push({ w: w, dE: dE });
-    addRow('attempt', w, res, dE, 'Mix ' + r.attempts.length);
+    addRow('attempt', w, res, dE, label);
     state.mix.reset(); // every submission starts again from an empty mix
-    updateCounter();
-    if (r.attempts.length >= MAX_ATTEMPTS) reveal();
   }
 
   function reveal() {
@@ -161,8 +232,6 @@
     var row = addRow('answer', sol.w, res, sol.dE, unreachable ? 'Closest achievable mix (these paints cannot match the target exactly)' : 'Computed best mix');
     state.mix.reset(); state.mix.setLocked(true);
     dom.answerBtn.disabled = true;
-    updateSubmit();
-    updateCounter();
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
@@ -217,12 +286,16 @@
     P.setRgb(t.rgb);
     if (!state.debug) startRound(t.rgb, true);
   });
-  dom.submitBtn.addEventListener('click', submit);
+  dom.submitBtn.addEventListener('click', function () { submit(false); });
+  dom.submitNormBtn.addEventListener('click', function () { submit(true); });
   dom.answerBtn.addEventListener('click', reveal);
+  // both options are settings, not part of a round: they only change how the current slider values are read
+  dom.livePreview.addEventListener('change', function () { updatePreview(); });
+  dom.watercolor.addEventListener('change', function () { if (state.mix) state.mix.setAuto(watercolor()); });
   dom.debugBtn.addEventListener('click', function () { setDebug(!state.debug); });
   P.onInput(scheduleDebug);
 
   updatePanes();
 
-  PM.game = { state: state, startRound: startRound, submit: submit, reveal: reveal, setDebug: setDebug, MAX_ATTEMPTS: MAX_ATTEMPTS };
+  PM.game = { state: state, startRound: startRound, submit: submit, reveal: reveal, setDebug: setDebug, normalized: normalized };
 })();

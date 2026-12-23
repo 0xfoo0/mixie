@@ -39,9 +39,15 @@
         </div>
       </div>
 
-      <div class="buttons">
-        <button id="startBtn" class="primary" type="button">Start</button>
-        <button id="shuffleBtn" type="button">Shuffle</button>
+      <div class="actions">
+        <div class="buttons">
+          <button id="startBtn" class="primary" type="button">Start</button>
+          <button id="shuffleBtn" type="button">Shuffle</button>
+        </div>
+        <div class="options">
+          <label class="check" title="Show the colour your current slider values would give, scaled up to 100%"><input id="livePreview" type="checkbox"> Live preview</label>
+          <label class="check" title="Add white so your paints plus white always make 100%: the mix is diluted, like a wash"><input id="watercolor" type="checkbox"> Watercolor mode</label>
+        </div>
       </div>
 
       <button id="debugBtn" class="debug-btn" type="button" aria-pressed="false">Debug</button>
@@ -55,12 +61,17 @@
 
       <div id="quiz" class="quiz" hidden>
         <div class="quiz-head">
-          <div class="target-box">
-            <div id="targetSwatch" class="target-swatch"></div>
-            <div class="caption">Target</div>
+          <div class="swatch-pair">
+            <div class="swatch-col">
+              <div id="targetSwatch" class="target-swatch"></div>
+              <div class="caption">Target</div>
+            </div>
+            <div id="previewCol" class="swatch-col" hidden>
+              <div id="previewSwatch" class="target-swatch preview empty"></div>
+              <div class="caption">Preview</div>
+            </div>
           </div>
           <div class="quiz-info">
-            <div id="counter" class="counter"></div>
             <div id="notice" class="notice" hidden></div>
           </div>
         </div>
@@ -72,6 +83,7 @@
 
         <div class="buttons">
           <button id="submitBtn" class="primary" type="button">Submit mix</button>
+          <button id="submitNormBtn" type="button" title="Submit exactly what the preview shows: your slider values, scaled up to 100%">Submit mix (normalized)</button>
           <button id="answerBtn" type="button">Show answer</button>
         </div>
 
