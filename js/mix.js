@@ -10,10 +10,6 @@
   var S = PM.SPECTRA, C = PM.color, N = S.bands;
   var cmfX = Float64Array.from(S.CMF[0]), cmfY = Float64Array.from(S.CMF[1]), cmfZ = Float64Array.from(S.CMF[2]);
 
-  var byId = {};
-  PM.PAINTS.forEach(function (p) { byId[p.id] = p; });
-  PM.paintById = byId;
-
   // Coarse 13-band version (groups of 3 bands: sample the middle band, sum the CMF weights), used only for
   // screening candidates in the solver; ~3x cheaper than the full 38 bands.
   var LB = 13, liteIdx = [], liteX = new Float64Array(LB), liteY = new Float64Array(LB), liteZ = new Float64Array(LB);

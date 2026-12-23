@@ -11,7 +11,9 @@ for (const f of ['paints', 'spectra', 'color', 'mix', 'solver']) {
   vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), sandbox, { filename: f + '.js' });
 }
 const PM = sandbox.window.PM;
-const C = PM.color, M = PM.mix, S = PM.solver, P = PM.paintById, MX = PM.paletteMixer;
+const C = PM.color, M = PM.mix, S = PM.solver, MX = PM.paletteMixer;
+// Oklab -> [L, chroma, hue in degrees]; only the tests need this
+const labToLch = (lab) => { const h = (Math.atan2(lab[2], lab[1]) * 180) / Math.PI; return [lab[0], Math.hypot(lab[1], lab[2]), h < 0 ? h + 360 : h]; };
 
 let passed = 0, failed = 0;
 function ok(cond, msg, extra) {
@@ -24,7 +26,7 @@ function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 10
 const IDX = {}; PM.PAINTS.forEach((p, i) => { IDX[p.id] = i; });
 const W = (m) => { const w = PM.PAINTS.map(() => 0); for (const k in m) w[IDX[k]] = m[k]; return w; };
 const hex = (m) => M.mixDisplay(MX, W(m)).hex;
-const hue = (m) => C.labToLch(M.mixDisplay(MX, W(m)).lab)[2];
+const hue = (m) => labToLch(M.mixDisplay(MX, W(m)).lab)[2];
 
 section('palette');
 {
@@ -74,13 +76,13 @@ section('mix sanity');
   const pu = hue({ 'alizarin-crimson-hue': 50, 'ultramarine': 50 });
   ok(pu > 290 || pu < 20, 'cool red + warm blue -> purple/violet', pu.toFixed(0) + ' ' + hex({ 'alizarin-crimson-hue': 50, 'ultramarine': 50 }));
   // the classic reason for two of each primary: cool+cool mixes are cleaner than warm+warm
-  const chroma = (m) => C.labToLch(M.mixDisplay(MX, W(m)).lab)[1];
+  const chroma = (m) => labToLch(M.mixDisplay(MX, W(m)).lab)[1];
   const cleanOrange = chroma({ 'cadmium-red-pale-hue': 50, 'cadmium-yellow-hue': 50}), dullOrange = chroma({ 'alizarin-crimson-hue': 50, 'cadmium-yellow-hue': 50 });
   ok(cleanOrange > dullOrange, 'warm red + warm yellow is a more vivid orange than cool red + warm yellow', [cleanOrange.toFixed(3), dullOrange.toFixed(3)]);
   const cleanGreen = chroma({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 }), dullGreen = chroma({ 'ultramarine': 50, 'cadmium-yellow-hue': 50 });
   ok(cleanGreen > dullGreen, 'cool blue + cool yellow is a more vivid green than warm blue + warm yellow', [cleanGreen.toFixed(3), dullGreen.toFixed(3)]);
   // complements make a muted neutral, not pink (colorfle's failure)
-  const muted = C.labToLch(M.mixDisplay(MX, W({ 'cadmium-red-pale-hue': 25, 'cadmium-yellow-hue': 25, 'ultramarine': 50 })).lab);
+  const muted = labToLch(M.mixDisplay(MX, W({ 'cadmium-red-pale-hue': 25, 'cadmium-yellow-hue': 25, 'ultramarine': 50 })).lab);
   ok(muted[1] < 0.12, 'red + yellow + blue is a muted neutral-ish colour', muted[1].toFixed(3));
   let prev = -1, mono = true;
   for (let wt = 0; wt <= 90; wt += 10) {
@@ -98,7 +100,7 @@ section('mix sanity');
   ok(mono, 'adding black lowers lightness monotonically');
   const a = M.mixDisplay(MX, [10, 0, 20, 0, 30, 0, 20, 20]).lab, b = M.mixDisplay(MX, [1, 0, 2, 0, 3, 0, 2, 2]).lab;
   ok(C.labDist(a, b) < 1e-9, 'weights are scale invariant');
-  const tint = C.labToLch(M.mixDisplay(MX, W({ 'cerulean-blue-hue': 20, 'titanium-white': 80 })).lab);
+  const tint = labToLch(M.mixDisplay(MX, W({ 'cerulean-blue-hue': 20, 'titanium-white': 80 })).lab);
   ok(tint[0] > 0.8, 'a 20% cerulean tint on white is light', tint.map((v) => v.toFixed(2)));
   // the unrolled 8-paint path must equal the generic path
   const mx8 = M.makeMixer(PM.PAINTS.slice()), generic = M.makeMixer(PM.PAINTS.concat(PM.PAINTS[0])); // 9 paints -> generic loop
@@ -117,7 +119,6 @@ section('agreement with Mixbox on this palette (calibration reference; skipped i
     const rng = seeded(99); let sum = 0, n = 0;
     const lat = PM.PAINTS.map((p) => mixbox.rgbToLatent(C.hexToRgb(p.hex)));
     for (let i = 0; i < 400; i++) {
-      const w = S.gridSearch ? null : null;
       const raw = PM.PAINTS.map((p, k) => (k < 6 ? (rng() < 0.4 ? Math.pow(rng(), 2) : 0) : k === 6 ? (rng() < 0.6 ? rng() * 1.5 : 0) : (rng() < 0.25 ? rng() * 0.3 : 0)));
       const tot = raw.reduce((a, b) => a + b, 0);
       if (!tot) continue;
@@ -188,9 +189,7 @@ section('shuffle');
   // A shuffled target is just a random colour: R, G and B drawn independently and uniformly from 0..255.
   const rng = seeded(42), N = 6000, ch = [[], [], []];
   for (let i = 0; i < N; i++) {
-    const t = S.generateTarget(rng);
-    t.rgb.forEach((v, k) => ch[k].push(v));
-    if (i < 50) ok(Math.abs(C.labDist(t.lab, C.rgbToOklab(t.rgb))) < 1e-12, 'lab is the Oklab of the rgb');
+    S.generateTarget(rng).forEach((v, k) => ch[k].push(v));
   }
   ok(ch.every((a) => a.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)), 'every channel is a whole number in 0..255');
   const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -200,9 +199,9 @@ section('shuffle');
   ok(ch.every((a) => hist(a).every((n) => Math.abs(n / N - 0.125) < 0.02)), 'every channel is flat across 8 equal bins', ch.map((a) => hist(a).map((n) => (n / N).toFixed(2)).join(' ')));
   const corr = (a, b) => { const ma = mean(a), mb = mean(b); let sab = 0, sa = 0, sb = 0; a.forEach((v, i) => { sab += (v - ma) * (b[i] - mb); sa += (v - ma) ** 2; sb += (b[i] - mb) ** 2; }); return sab / Math.sqrt(sa * sb); };
   ok(Math.abs(corr(ch[0], ch[1])) < 0.05 && Math.abs(corr(ch[0], ch[2])) < 0.05 && Math.abs(corr(ch[1], ch[2])) < 0.05, 'the three channels are independent', [corr(ch[0], ch[1]), corr(ch[0], ch[2]), corr(ch[1], ch[2])].map((v) => v.toFixed(3)));
-  const a1 = S.generateTarget(seeded(5)).rgb.join(), a2 = S.generateTarget(seeded(5)).rgb.join();
+  const a1 = S.generateTarget(seeded(5)).join(), a2 = S.generateTarget(seeded(5)).join();
   ok(a1 === a2, 'the same rng gives the same target');
-  ok(S.generateTarget().rgb.length === 3, 'works with no rng argument (Math.random)');
+  ok(S.generateTarget().length === 3, 'works with no rng argument (Math.random)');
 }
 
 section('performance');

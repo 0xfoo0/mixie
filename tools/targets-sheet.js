@@ -11,10 +11,10 @@ const MX = PM.paletteMixer;
 let seed = 2024; const rng = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 let cells = '';
 for (let i = 0; i < 80; i++) {
-  const t = S.generateTarget(rng);
-  const best = S.solve(MX, t.lab);
+  const rgb = S.generateTarget(rng);
+  const best = S.solve(MX, C.rgbToOklab(rgb));
   const mix = M.mixDisplay(MX, best.w);
-  cells += `<div class="c"><div class="p"><i style="background:${C.rgbToHex(t.rgb)}"></i><i style="background:${mix.hex}"></i></div>` +
+  cells += `<div class="c"><div class="p"><i style="background:${C.rgbToHex(rgb)}"></i><i style="background:${mix.hex}"></i></div>` +
     `<div class="s">${S.score(best.dE).toFixed(0)}%</div></div>`;
 }
 const html = `<style>body{margin:12px;font:11px system-ui}.g{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}.p{display:flex}.p i{flex:1;height:54px}.s{color:#666}</style>

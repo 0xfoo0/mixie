@@ -2,7 +2,7 @@
 // white, black). Weights are whole percents summing to 100, in PM.PAINTS order.
 (function () {
   var PM = (window.PM = window.PM || {});
-  var C = PM.color, M = PM.mix;
+  var M = PM.mix;
 
   // Tunables (see PLAN.md).
   var CFG = (PM.config = {
@@ -46,11 +46,11 @@
   }
 
   // Pairwise-transfer hill climb on the whole-percent lattice (move `step` percent from paint i to paint j).
-  function refine(mixer, target, w0, steps) {
+  var REFINE_STEPS = [5, 2, 1];
+  function refine(mixer, target, w0) {
     var n = mixer.n, w = w0.slice(), best = evalDE(mixer, w, target);
-    steps = steps || [5, 2, 1];
-    for (var s = 0; s < steps.length; s++) {
-      var step = steps[s], improved = true;
+    for (var s = 0; s < REFINE_STEPS.length; s++) {
+      var step = REFINE_STEPS[s], improved = true;
       while (improved) {
         improved = false;
         for (var i = 0; i < n && !improved; i++) {
@@ -80,7 +80,7 @@
     (opts.seeds || []).forEach(function (s) { starts.push(s.slice()); });
     var best = null;
     starts.forEach(function (w0) {
-      var r = refine(mixer, target, w0, opts.steps);
+      var r = refine(mixer, target, w0);
       if (!best || r.dE < best.dE) best = r;
     });
     return { mixer: mixer, w: best.w, dE: best.dE };
@@ -89,17 +89,16 @@
   // ---- shuffle ----
   // A random target is simply a random colour: each of R, G, B is drawn independently and uniformly from 0..255.
   // No attempt is made to keep it within what the paints can mix (the round says so when it is far out of reach).
-  // Returns { rgb (8-bit), lab }.
+  // Returns [r, g, b] (whole numbers). `rng` is an optional () => [0,1) for reproducible tests.
   function generateTarget(rng) {
     rng = rng || Math.random;
-    var rgb = [Math.floor(rng() * 256), Math.floor(rng() * 256), Math.floor(rng() * 256)];
-    return { rgb: rgb, lab: C.rgbToOklab(rgb) };
+    return [Math.floor(rng() * 256), Math.floor(rng() * 256), Math.floor(rng() * 256)];
   }
 
   PM.palette = PM.PAINTS;
   PM.paletteMixer = M.makeMixer(PM.PAINTS);
   PM.solver = {
-    score: score, evalDE: evalDE, gridSearch: gridSearch, refine: refine, solve: solve,
+    score: score, evalDE: evalDE, solve: solve,
     generateTarget: generateTarget, forEachLattice: forEachLattice,
   };
 })();

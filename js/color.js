@@ -95,14 +95,6 @@
     return { rgb: out, lab: [L, a, b] };
   }
 
-  function labToLch(lab) {
-    var c = Math.sqrt(lab[1] * lab[1] + lab[2] * lab[2]), h = (Math.atan2(lab[2], lab[1]) * 180) / Math.PI;
-    return [lab[0], c, h < 0 ? h + 360 : h];
-  }
-  function lchToLab(lch) {
-    var h = (lch[2] * Math.PI) / 180;
-    return [lch[0], lch[1] * Math.cos(h), lch[1] * Math.sin(h)];
-  }
   function labDist(p, q) {
     var dl = p[0] - q[0], da = p[1] - q[1], db = p[2] - q[2];
     return Math.sqrt(dl * dl + da * da + db * db);
@@ -110,8 +102,7 @@
 
   PM.color = {
     clamp: clamp, hexToRgb: hexToRgb, rgbToHex: rgbToHex, rgbToHsb: rgbToHsb, hsbToRgb: hsbToRgb,
-    srgbToLin: srgbToLin, linToSrgb: linToSrgb, linToOklab: linToOklab, oklabToLin: oklabToLin,
-    rgbToOklab: rgbToOklab, oklabToDisplay: oklabToDisplay, labToLch: labToLch, lchToLab: lchToLab,
+    linToOklab: linToOklab, oklabToLin: oklabToLin, rgbToOklab: rgbToOklab, oklabToDisplay: oklabToDisplay,
     labDist: labDist,
   };
 })();

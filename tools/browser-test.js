@@ -53,6 +53,21 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   // screenshot of one element's box -> { w, h, px(x, y) }
   const snap = async (el) => { const b = await el.boundingBox(); const png = await page.screenshot({ clip: { x: Math.floor(b.x), y: Math.floor(b.y), width: Math.ceil(b.width), height: Math.ceil(b.height) } }); const d = decodePng(png); d.box = b; return d; };
   const isGrey = (p, g = 236) => Math.abs(p[0] - g) <= 3 && Math.abs(p[1] - g) <= 3 && Math.abs(p[2] - g) <= 3;
+  // Is this region a two-colour checkerboard with `cell`-px squares (like Photoshop's transparency grid)?
+  // Squares repeat every 2 cells in both directions and neighbouring cells differ; diagonal stripes fail both tests.
+  const checkerStats = (d, xs, ys, cell) => {
+    const eq = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) <= 12;
+    let n = 0, sameX2 = 0, sameY2 = 0, diffX1 = 0, diffY1 = 0; const colours = new Set();
+    for (const y of ys) for (const x of xs) {
+      const p = d.px(x, y); n++; colours.add(p.map((v) => v >> 4).join());
+      if (eq(p, d.px(x + 2 * cell, y))) sameX2++;
+      if (eq(p, d.px(x, y + 2 * cell))) sameY2++;
+      if (!eq(p, d.px(x + cell, y))) diffX1++;
+      if (!eq(p, d.px(x, y + cell))) diffY1++;
+    }
+    return { n, colours: colours.size, sameX2: sameX2 / n, sameY2: sameY2 / n, diffX1: diffX1 / n, diffY1: diffY1 / n };
+  };
+  const range = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
   // does the horizontal line through the middle of the track show solid grey between x0 and x1?
   const solidGrey = (d, x0, x1) => { const y = Math.round(d.h / 2); const bad = []; for (let x = x0; x <= x1; x++) if (!isGrey(d.px(x, y))) bad.push([x, d.px(x, y).join('/')]); return bad; };
   const val = (s) => page.$eval(s, (e) => e.value);
@@ -83,7 +98,6 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   section('load');
   ok(await visible('#idle'), 'idle message shown first');
   ok(!(await visible('#quiz')) && !(await visible('#debugPane')), 'quiz and debug panes hidden at first');
-  ok((await page.$('#vibrant')) === null && !/vibrant/i.test(await page.content()), 'the "allow vibrant primaries" option is gone');
   await shot('01-idle');
 
   section('picker');
@@ -122,8 +136,6 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const temps = await page.$$eval('#mixRows .mix-row .temp:not(.auto)', (e) => e.map((x) => x.textContent));
     ok(temps.join() === 'warm,cool,warm,cool,warm,cool', 'each primary is tagged warm or cool', temps);
     ok((await page.$$eval('#mixRows input.slider', (e) => e.every((s) => +s.value === 0))), 'every slider starts at 0');
-    ok((await page.$('#paintChips')) === null && (await page.$('#mixRows .x')) === null, 'no click-to-add buttons or remove buttons any more');
-    ok((await page.$('#counter')) === null && !/mixes used|\/ 6/.test(await text('#quiz')), 'there is no attempt counter');
     ok((await budget()) === 'Remaining 100%' && (await submitDisabled()), 'budget 100% and submit disabled for an empty mix', await budget());
     const tsw = await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor);
     ok(tsw === 'rgb(60, 160, 80)', 'target swatch is the picked colour', tsw);
@@ -135,12 +147,12 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     {
       const d = await snap(await slider(CERULEAN));
       const bad = solidGrey(d, d.w - 14, d.w - 3);
-      ok(bad.length === 0, 'full budget: the right end of the track is solid grey (no hatched sliver)', bad.slice(0, 4));
+      ok(bad.length === 0, 'full budget: the right end of the track is solid grey (no stray sliver)', bad.slice(0, 4));
     }
     // the cap: first slider to 70% -> every other slider can reach at most 30%
     await setSlider(RED_W, 70);
     ok((await sliderVal(RED_W)) === 70 && (await budget()) === 'Remaining 30%', 'a slider at 70% leaves 30%', await budget());
-    // rendering of the budget boundary: a dark bar where the budget ends, grey before it, hatch after it
+    // rendering of the budget boundary: a dark bar where the budget ends, grey before it, checkerboard after it
     {
       const markInfo = (i) => page.$eval(`.mix-row[data-i="${i}"] .cap-mark`, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, shown: getComputedStyle(e).display !== 'none' }; });
       const b = await (await slider(CERULEAN)).boundingBox();
@@ -150,8 +162,9 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       const d = await snap(await slider(CERULEAN));
       const mx = Math.round(m.x - d.box.x), cy = Math.round(d.h / 2);
       ok(solidGrey(d, 24, mx - 4).length === 0, 'the track is solid grey up to the bar', solidGrey(d, 24, mx - 4).slice(0, 3));
-      const beyond = new Set(); for (let x = mx + 4; x <= d.w - 3; x++) beyond.add(d.px(x, cy).join());
-      ok(beyond.size >= 2, 'and hatched (striped) beyond it', [...beyond].slice(0, 4));
+      const ck = checkerStats(d, range(mx + 5, d.w - 15), range(cy - 3, cy - 2), 4); // 4px squares; rows cy-3.. and +4 stay inside the 8px-tall track
+      // (the track is only two squares tall, so the vertical repeat cannot be tested here: sameY2 would look below the track)
+      ok(ck.colours <= 4 && ck.sameX2 > 0.95 && ck.diffX1 > 0.9 && ck.diffY1 > 0.9, 'and a white/grey checkerboard (4px squares, not stripes) beyond it', ck);
       ok(d.px(mx, cy)[0] < 90, 'the bar itself is dark', d.px(mx, cy));
       // it follows the boundary when the budget changes
       await setSlider(RED_W, 50);
@@ -282,6 +295,16 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paletteMixer, w).hex, w);
     const previewHex = () => page.$eval('#previewSwatch', (e) => { const c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); });
     ok(!(await visible('#previewCol')), 'live preview is off by default: no preview swatch');
+    await page.click('#livePreview'); // look at the empty swatch, then switch it off again
+    {
+      const d = await snap(await $('#previewSwatch'));
+      ok(await page.$eval('#previewSwatch', (e) => e.classList.contains('empty')), 'the preview swatch is "empty" while nothing is set');
+      const ck = checkerStats(d, range(6, d.w - 24), range(6, d.h - 24), 8);
+      ok(ck.colours <= 4 && ck.sameX2 > 0.95 && ck.sameY2 > 0.95 && ck.diffX1 > 0.9 && ck.diffY1 > 0.9, 'the empty preview swatch is a white/grey checkerboard (8px squares), like transparency in Photoshop', ck);
+      const hist = new Set(); for (const [x, y] of [[10, 10], [18, 10], [10, 18], [18, 18], [26, 10]]) hist.add(d.px(x, y)[0]);
+      ok([...hist].every((v) => v === 204 || v === 255), 'its two colours are exactly white and #CCCCCC', [...hist]);
+    }
+    await page.click('#livePreview');
     await setSlider(ULTRA, 50);
     ok(!(await visible('#previewCol')), 'still no preview swatch with sliders moved');
     await page.click('#livePreview');
@@ -507,17 +530,15 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const dbg = await page.evaluate(() => ({
       stats: document.getElementById('dbgStats').textContent,
       tgt: getComputedStyle(document.getElementById('dbgTarget')).backgroundColor,
-      pie: document.querySelectorAll('#dbgPie, .pie, #dbgLegend').length,
     }));
     let rows = await readRows();
-    ok(dbg.pie === 0, 'there is no pie chart or legend any more', dbg.pie);
     ok(rows.length === 8 && rows.map((r) => r.name).join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Cadmium Yellow Hue|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'one row per paint, in palette order, in the same style as the mixer', rows.map((r) => r.name));
     ok(rows.every((r) => r.disabled), 'every debug slider is frozen (disabled)');
     ok(await page.$$eval('#dbgRows .cap-mark', (e) => e.length === 8 && e.every((m) => getComputedStyle(m).display === 'none')), 'debug sliders show no budget bar');
     {
       const idle = rows.findIndex((r) => r.value === 0);
       const d = await snap(await page.$(`#dbgRows .mix-row[data-i="${idle}"] input`));
-      ok(solidGrey(d, 24, d.w - 3).length === 0, 'an unused debug slider is solid grey right to its end (no hatched sliver)', solidGrey(d, 24, d.w - 3).slice(0, 3));
+      ok(solidGrey(d, 24, d.w - 3).length === 0, 'an unused debug slider is solid grey right to its end (no stray sliver)', solidGrey(d, 24, d.w - 3).slice(0, 3));
     }
     ok(rows.every((r) => r.label === r.value + '%'), 'each slider has its percentage to the right', rows);
     ok(rows.reduce((a, r) => a + r.value, 0) === 100, 'the shares sum to 100', rows.map((r) => r.value));

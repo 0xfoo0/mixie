@@ -114,7 +114,6 @@
       reset: function () { w = w.map(function () { return 0; }); refresh(); },
       isLocked: function () { return locked; },
       setLocked: function (v) { locked = v; refresh(); },
-      isAuto: function () { return auto; },
       // switch the white slider between manual and automatic; a manual white value does not survive the switch
       setAuto: function (v) { if (v === auto) return; auto = v; w[WHITE] = 0; refresh(); },
     };
@@ -259,7 +258,7 @@
     dbgRows = PAINTS.map(function (p, i) {
       var r = paintRow(i, false);
       r.input.disabled = true; r.input.tabIndex = -1;
-      r.draw(0, 1, false); // no hatched "unavailable" part and no bar: nothing here is capped, it is just a readout
+      r.draw(0, 1, false); // no checkerboard "unavailable" part and no bar: nothing here is capped, it is just a readout
       dom.dbgRows.appendChild(r.row);
       return r;
     });
@@ -308,9 +307,9 @@
   // ---------- wiring ----------
   dom.startBtn.addEventListener('click', function () { startRound(P.getRgb()); });
   dom.shuffleBtn.addEventListener('click', function () {
-    var t = S.generateTarget();
-    P.setRgb(t.rgb);
-    if (!state.debug) startRound(t.rgb);
+    var rgb = S.generateTarget();
+    P.setRgb(rgb);
+    if (!state.debug) startRound(rgb);
   });
   dom.submitBtn.addEventListener('click', function () { submit(false); });
   dom.submitNormBtn.addEventListener('click', function () { submit(true); });
@@ -323,5 +322,5 @@
 
   updatePanes();
 
-  PM.game = { state: state, startRound: startRound, submit: submit, reveal: reveal, setDebug: setDebug, normalized: normalized };
+  PM.game = { state: state, submit: submit, normalized: normalized }; // (what the tests need to reach)
 })();

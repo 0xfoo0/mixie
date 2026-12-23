@@ -15,7 +15,7 @@ sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 for (const f of ['paints', 'spectra', 'color', 'mix']) vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), sandbox);
 const PM = sandbox.window.PM, C = PM.color, M = PM.mix;
-const PAINTS = PM.PAINTS, n = PAINTS.length;
+const PAINTS = PM.PAINTS;
 const FREE = PAINTS.map((p) => p.id).filter((id) => id !== 'titanium-white');
 const lat = PAINTS.map((p) => mixbox.rgbToLatent(C.hexToRgb(p.hex)));
 
@@ -42,7 +42,7 @@ function objective(scatter, samples) {
 
 const train = makeSamples(1500, 1), hold = makeSamples(1500, 2);
 const sc = {}; PAINTS.forEach((p) => { sc[p.id] = p.scatter; });
-const ones = {}; PAINTS.forEach((p) => { ones[p.id] = p.id === 'titanium-white' ? 1 : 1; });
+const ones = {}; PAINTS.forEach((p) => { ones[p.id] = 1; });
 console.log('mean Oklab dE vs Mixbox   all scatter=1   : train', objective(ones, train).toFixed(4), ' holdout', objective(ones, hold).toFixed(4));
 console.log('                          values in file  : train', objective(sc, train).toFixed(4), ' holdout', objective(sc, hold).toFixed(4));
 let best = objective(sc, train);

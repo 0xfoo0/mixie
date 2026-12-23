@@ -4,6 +4,9 @@
   --muted: #777;
   --accent: #2b6cb0;
 }
+/* Photoshop-style transparency checkerboard: white and #ccc squares (4px on the slider track, 8px on the preview swatch). Used for "nothing here": the part
+   of a slider's track you cannot reach, and the empty live-preview swatch. */
+:root { --check-a: #cccccc; --check-b: #ffffff; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #fff; color: var(--text); }
 body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -68,7 +71,7 @@ body.debug #startBtn, body.debug .options { display: none; } /* no hurdles in de
 .swatch-pair { display: flex; }
 .swatch-col + .swatch-col .target-swatch { margin-left: -1px; } /* touching, so the two colours can be compared directly */
 .target-swatch { width: 120px; height: 120px; border: 1px solid var(--border); }
-.target-swatch.preview.empty { background: repeating-linear-gradient(135deg, #e4e4e4 0 3px, #fafafa 3px 6px); }
+.target-swatch.preview.empty { background: repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 16px 16px; } /* 8px squares */
 .quiz-info { flex: 1; min-width: 0; }
 .notice { margin-top: 10px; padding: 8px 12px; background: #fff7e0; border: 1px solid #ecd48a; border-radius: 4px; font-size: 13px; }
 
@@ -89,9 +92,9 @@ body.debug #startBtn, body.debug .options { display: none; } /* no hurdles in de
    The thumb is --thumb wide and never leaves the track, so its centre travels from thumb/2 to (width - thumb/2):
    - the coloured fill ends at the thumb's centre (--vx);
    - the budget boundary (--cx) is the RIGHT EDGE of the farthest place the thumb can reach, thumb + (width - thumb) * cap.
-     At full budget that is exactly the end of the track, so nothing is hatched; using the thumb's centre here would
-     leave a thumb/2-wide hatched sliver at the end of every track.
-   Everything beyond --cx is hatched, and a dark bar (.cap-mark) sits on the boundary so it is easy to see. */
+     At full budget that is exactly the end of the track, so nothing shows the checkerboard; using the thumb's centre here would
+     leave a thumb/2-wide sliver at the end of every track.
+   Everything beyond --cx shows the checkerboard, and a dark bar (.cap-mark) sits on the boundary so it is easy to see. */
 .slider-wrap { --thumb: 18px; position: relative; height: 26px; min-width: 0; }
 .cap-mark {
   position: absolute; top: 2px; bottom: 2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #222; pointer-events: none;
@@ -107,13 +110,13 @@ input.slider::-webkit-slider-runnable-track {
   height: 10px; border-radius: 5px; border: 1px solid #aaa;
   background:
     linear-gradient(to right, var(--paint) 0, var(--paint) var(--vx), #ececec var(--vx), #ececec var(--cx), transparent var(--cx)),
-    repeating-linear-gradient(135deg, #d9d9d9 0 3px, #f7f7f7 3px 6px);
+    repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 8px 8px; /* 4px squares: the track is only 8px tall inside its border */
 }
 input.slider::-moz-range-track {
   height: 10px; border-radius: 5px; border: 1px solid #aaa;
   background:
     linear-gradient(to right, var(--paint) 0, var(--paint) var(--vx), #ececec var(--vx), #ececec var(--cx), transparent var(--cx)),
-    repeating-linear-gradient(135deg, #d9d9d9 0 3px, #f7f7f7 3px 6px);
+    repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 8px 8px; /* 4px squares: the track is only 8px tall inside its border */
 }
 input.slider::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -5px; border-radius: 50%; background: #fff; border: 2px solid #333; }
 input.slider::-moz-range-thumb { width: calc(var(--thumb) - 4px); height: calc(var(--thumb) - 4px); border-radius: 50%; background: #fff; border: 2px solid #333; }
