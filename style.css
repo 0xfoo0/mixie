@@ -1,0 +1,109 @@
+:root {
+  --border: #d0d0d0;
+  --text: #222;
+  --muted: #777;
+  --accent: #2b6cb0;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #fff; color: var(--text); }
+body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+[hidden] { display: none !important; }
+
+.app { display: flex; gap: 40px; align-items: flex-start; max-width: 1100px; margin: 0 auto; padding: 24px; }
+.left { flex: 0 0 330px; }
+.right { flex: 1 1 auto; min-width: 0; }
+h1 { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
+
+/* ---------- picker ---------- */
+.picker { display: flex; gap: 14px; }
+.sv {
+  position: relative; width: 256px; height: 256px; cursor: crosshair; touch-action: none; user-select: none;
+  border: 1px solid var(--border);
+  background-color: #f00; /* hue colour set from JS */
+  background-image: linear-gradient(to top, #000, rgba(0, 0, 0, 0)), linear-gradient(to right, #fff, rgba(255, 255, 255, 0));
+}
+.sv-handle {
+  position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  border: 2px solid #fff; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none;
+}
+.hue {
+  position: relative; width: 24px; height: 256px; cursor: ns-resize; touch-action: none; user-select: none;
+  border: 1px solid var(--border);
+  background: linear-gradient(to bottom, #f00 0%, #ff0 16.667%, #0f0 33.333%, #0ff 50%, #00f 66.667%, #f0f 83.333%, #f00 100%);
+}
+.hue-handle {
+  position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #000; pointer-events: none;
+}
+
+.fields { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.field-group { display: flex; gap: 10px; align-items: center; }
+.field-group label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.field-group input { width: 58px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 3px; font: inherit; color: var(--text); }
+.field-group .hex input { width: 90px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.picked-swatch { width: 48px; height: 28px; border: 1px solid var(--border); border-radius: 3px; margin-left: auto; }
+
+.buttons { display: flex; gap: 10px; margin-top: 16px; }
+button {
+  font: inherit; padding: 7px 16px; border: 1px solid #999; border-radius: 4px; background: #f6f6f6; color: var(--text); cursor: pointer;
+}
+button:hover:not(:disabled) { background: #ececec; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: #245a94; }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, input:focus-visible, .divider:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.check { display: block; margin-top: 16px; cursor: pointer; }
+.debug-btn { margin-top: 28px; padding: 3px 10px; font-size: 12px; color: var(--muted); background: #fff; border-color: var(--border); }
+.debug-btn[aria-pressed="true"] { background: #fff4d6; border-color: #d6a400; color: #6b5200; }
+body.debug #startBtn { display: none; } /* no hurdles in debug mode: every pick is solved immediately */
+
+/* ---------- right: shared bits ---------- */
+.idle, .busy { color: var(--muted); padding: 40px 0; }
+.caption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+.quiz-head { display: flex; gap: 20px; align-items: flex-start; }
+.target-swatch { width: 120px; height: 120px; border: 1px solid var(--border); }
+.quiz-info { flex: 1; min-width: 0; }
+.counter { font-weight: 600; margin-bottom: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; border: 1px solid var(--border); border-radius: 14px; font-size: 12px; }
+.chip i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.35); }
+.notice { margin-top: 12px; padding: 8px 12px; background: #fff7e0; border: 1px solid #ecd48a; border-radius: 4px; font-size: 13px; }
+
+/* ---------- ratio bar ---------- */
+.ratio-wrap { margin-top: 18px; }
+.ratio {
+  position: relative; display: flex; height: 52px; border: 1px solid #888; user-select: none; touch-action: none;
+}
+.seg { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; }
+.seg + .seg { border-left: 1px solid rgba(0, 0, 0, 0.18); }
+.divider {
+  position: absolute; top: -5px; bottom: -5px; width: 14px; margin-left: -7px; cursor: ew-resize; display: flex; justify-content: center;
+}
+.divider::before { content: ""; width: 4px; height: 100%; background: #fff; border: 1px solid #333; border-radius: 2px; }
+.ratio.locked .divider { display: none; }
+.ratio-hint { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+/* ---------- history rows ---------- */
+.rows { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; align-items: center; gap: 14px; padding: 8px; border: 1px solid transparent; }
+.row.answer { border: 1px solid #000; } /* thin black square marks the computed best answer */
+.pair { display: flex; flex: 0 0 auto; border: 1px solid var(--border); }
+.pair .sw { width: 64px; height: 64px; }
+.row .score { flex: 0 0 64px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row .detail { flex: 1; min-width: 0; }
+.row .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.mini { display: flex; height: 26px; border: 1px solid #999; }
+.mini .seg { font-size: 11px; font-weight: 600; }
+
+/* ---------- debug pane ---------- */
+.debug-title { font-weight: 600; margin-bottom: 14px; }
+.debug-body { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+.debug-swatches { display: flex; gap: 12px; }
+.dbg-swatch { width: 96px; height: 96px; border: 1px solid var(--border); }
+.pie { width: 180px; height: 180px; border-radius: 50%; border: 1px solid #888; flex: 0 0 auto; }
+.legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.legend i { width: 16px; height: 16px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.35); flex: 0 0 auto; }
+.legend .pct { margin-left: auto; padding-left: 14px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.debug-stats { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.6; }
