@@ -985,13 +985,22 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     {
       const idle = rows.findIndex((r) => r.value === 0);
       const d = await snap(await page.$(`#dbgRows .mix-row[data-i="${idle}"] input`));
-      ok(solidGrey(d, 24, d.w - 3).length === 0, 'an unused debug slider is solid grey right to its end (no stray sliver)', solidGrey(d, 24, d.w - 3).slice(0, 3));
+      // (an unused row is dimmed: its track, normally #ececec = 236, blends towards white: 255 - (255 - 236) * 0.45 = about 246)
+      const cy = Math.round(d.h / 2), stray = [];
+      for (let x = 24; x <= d.w - 3; x++) if (!isGrey(d.px(x, cy), 246)) stray.push([x, d.px(x, cy).join('/')]);
+      ok(stray.length === 0, 'an unused debug slider is a steady (dimmed) grey right to its end (no stray sliver)', stray.slice(0, 3));
     }
     ok(rows.every((r) => r.label === r.value + '%'), 'each slider has its percentage to the right', rows);
     ok(rows.reduce((a, r) => a + r.value, 0) === 100, 'the shares sum to 100', rows.map((r) => r.value));
     const expectedW = await page.evaluate(() => PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).best.w);
     ok(rows.map((r) => r.value).join() === expectedW.join(), 'the sliders show exactly the solver\'s best mix', [rows.map((r) => r.value), expectedW]);
     ok(rows.every((r) => r.unused === (r.value === 0)), 'paints the best mix does not use are dimmed');
+    {
+      const parts = await page.evaluate(() => [...document.querySelectorAll('#dbgRows .mix-row')].map((r) => { const o = (q) => { const e = r.querySelector(q); return e ? +getComputedStyle(e).opacity : null; }; return { unused: r.classList.contains('unused'), dot: o('.name i'), text: o('.name span'), tag: o('.name .temp'), val: o('.val'), slider: o('.slider-wrap') }; }));
+      ok(parts.every((p) => p.dot === 1), 'the colour dot is never dimmed, used or not', parts.map((p) => p.dot));
+      ok(parts.filter((p) => p.unused).every((p) => p.text < 0.6 && (p.tag === null || p.tag < 0.6) && p.val < 0.6 && p.slider < 0.6), 'an unused paint\'s name, tag, percentage and whole slider (track and knob) are dimmed', parts.filter((p) => p.unused));
+      ok(parts.filter((p) => !p.unused).every((p) => p.text === 1 && p.val === 1 && p.slider === 1), 'a used paint is not dimmed at all', parts.filter((p) => !p.unused));
+    }
     ok((await page.$$eval('#dbgRows .mix-row .temp:not(.auto)', (e) => e.length)) === 6, 'the warm/cool tags are shown here too');
     // frozen: neither the mouse nor the keyboard can move them
     const used = rows.findIndex((r) => r.value > 0);

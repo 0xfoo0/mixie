@@ -150,7 +150,12 @@ input.slider::-moz-range-thumb { width: calc(var(--thumb) - 4px); height: calc(v
 input.slider:disabled { cursor: default; opacity: 0.5; }
 /* debug readout: frozen, but not greyed out as if something were wrong */
 .mix-rows.frozen input.slider:disabled { opacity: 0.9; }
-.mix-rows.frozen .mix-row.unused .name, .mix-rows.frozen .mix-row.unused .val { opacity: 0.45; }
+/* Paints the best mix does not use: dim the name, the warm/cool tag, the percentage and the whole slider (track and knob) but NOT the colour
+   dot, so each row still shows which paint it is. The slider is dimmed on its wrapper: 0.5 times the 0.9 above is about 0.45, like the text. */
+.mix-rows.frozen .mix-row.unused .name span,
+.mix-rows.frozen .mix-row.unused .name .temp,
+.mix-rows.frozen .mix-row.unused .val { opacity: 0.45; }
+.mix-rows.frozen .mix-row.unused .slider-wrap { opacity: 0.5; }
 
 /* ---------- history rows ---------- */
 .rows { margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.625rem; }
