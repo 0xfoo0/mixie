@@ -72,8 +72,9 @@ button.danger:hover:not(:disabled) { background: #a93226; }
 button:disabled { opacity: 0.45; cursor: default; }
 button:focus-visible, input:focus-visible, input.slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .check { display: block; margin-top: 1rem; cursor: pointer; }
-.debug-btn { margin-top: 1.75rem; padding: 0.1875rem 0.625rem; font-size: 0.75rem; color: var(--muted); background: #fff; border-color: var(--border); }
-.debug-btn[aria-pressed="true"] { background: #fff4d6; border-color: #d6a400; color: #6b5200; }
+.debug-btn { margin-top: 1.75rem; padding: 0.1875rem 0.625rem; font-size: 0.75rem; } /* ordinary button colours; only compact and set apart */
+/* activated: stays yellow under the mouse too (the generic button:hover rule would otherwise win while the pointer is still over it) */
+.debug-btn[aria-pressed="true"], .debug-btn[aria-pressed="true"]:hover:not(:disabled) { background: #fff4d6; border-color: #d6a400; color: #6b5200; }
 body.debug #startBtn, body.debug .options { display: none; } /* no hurdles in debug mode: every pick is solved immediately */
 #restartBtn { display: none; } /* small screens only, while a round is on: see the end of this file */
 

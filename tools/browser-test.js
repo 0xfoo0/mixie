@@ -790,6 +790,25 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(sc[sc.length - 1] >= Math.max(...sc.slice(0, -1)) - 1e-9, 'the answer is at least as good as the watercolor attempts', sc);
   }
 
+  section('debug button look');
+  {
+    const look = (sel) => page.$eval(sel, (e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopColor, c.color].join(' | '); });
+    await page.mouse.move(5, 5);
+    ok((await look('#debugBtn')) === (await look('#shuffleBtn')), 'Debug button, not activated: same colours as a regular button (not greyed out)', [await look('#debugBtn'), await look('#shuffleBtn')]);
+    await page.hover('#debugBtn');
+    const hoverOff = await look('#debugBtn');
+    await page.hover('#shuffleBtn');
+    ok(hoverOff === (await look('#shuffleBtn')), 'and it reacts to the mouse like a regular button', [hoverOff, await look('#shuffleBtn')]);
+    await page.click('#debugBtn');   // activate; the mouse is still over it
+    const on = 'rgb(255, 244, 214) | rgb(214, 164, 0) | rgb(107, 82, 0)';
+    ok((await look('#debugBtn')) === on, 'activated: the yellow look, also while the mouse is still over the button', await look('#debugBtn'));
+    await page.mouse.move(5, 5);
+    ok((await look('#debugBtn')) === on, 'activated: and when the mouse is away', await look('#debugBtn'));
+    await page.click('#debugBtn');   // leave debug mode
+    await page.mouse.move(5, 5);
+    ok((await look('#debugBtn')) === (await look('#shuffleBtn')), 'switched off again: back to the regular look');
+  }
+
   section('debug mode');
   {
     await page.click('#startBtn');
