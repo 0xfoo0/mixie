@@ -94,6 +94,8 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   const submitDisabled = () => page.$eval('#submitBtn', (e) => e.disabled);
   const rowCount = () => page.$$eval('#mixRows .mix-row', (e) => e.length);
   const build = async (m) => { for (const k in m) await setSlider(+k, m[k]); };
+  // the sliders keep their values after a submit, so a test that wants a fresh mix starts by zeroing them (the automatic white ignores this)
+  const clearMix = async () => { for (let i = 0; i < 8; i++) await setSlider(i, 0); };
 
   section('load');
   ok(await visible('#idle'), 'idle message shown first');
@@ -338,17 +340,19 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok((await sliderVal(CERULEAN)) === 30, 'arrow keys stop at the cap too', await sliderVal(CERULEAN));
     await shot('02a-sliders');
 
-    // submit -> row appears, every slider back at 0
+    // submit -> a row appears, and the sliders stay exactly where they were
+    const beforeSubmit = await mixW();
     await page.click('#submitBtn');
     ok((await page.$$eval('#rows .row', (e) => e.length)) === 1 && (await page.$$eval('#rows .row.answer', (e) => e.length)) === 0, 'submitting adds one history row');
-    ok((await mixW()).every((v) => v === 0) && (await budget()) === 'Remaining 100%', 'all sliders are cleared after submitting', await mixW());
-    ok((await rowCount()) === 8 && (await submitDisabled()), 'the eight sliders stay; submit disabled until a full mix is built');
+    ok((await mixW()).join() === beforeSubmit.join() && (await budget()) === 'Ready to submit', 'the sliders stay where they were after submitting', [await mixW(), beforeSubmit]);
+    ok((await rowCount()) === 8 && !(await submitDisabled()), 'and Submit is still available (the mix is still complete)');
     const widthsRow = await page.$eval('#rows .row .mini', (e) => [...e.children].map((c) => c.style.flexBasis));
     ok(widthsRow.join() === '70%,0%,0%,0%,0%,30%,0%,0%', 'history row keeps the fixed paint order with the submitted ratio', widthsRow);
   }
 
   section('submit / show answer');
   {
+    await clearMix();
     await build({ [LEMON]: 40, [CERULEAN]: 60 });
     await page.click('#submitBtn');
     ok((await page.$$eval('#rows .row', (e) => e.length)) === 2, 'two history rows');
@@ -356,6 +360,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(sc.every((s) => /^\d+\.\d%$/.test(s)), 'rows show a score like 72.4%', sc);
     const pair = await page.$eval('#rows .row .pair', (e) => [...e.children].map((c) => getComputedStyle(c).backgroundColor));
     ok(pair[1] === 'rgb(60, 160, 80)', 'row shows mix swatch next to the target swatch', pair);
+    await clearMix();
     await build({ [ALIZARIN]: 30, [CADYEL]: 30 }); // an unfinished mix when the round ends
     await page.click('#answerBtn');
     const rows = await page.$$eval('#rows .row', (e) => e.map((r) => ({ cls: r.className, border: getComputedStyle(r).border, score: r.querySelector('.score').textContent })));
@@ -370,6 +375,50 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const answerMini = await page.$eval('#rows .row.answer .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
     ok(answerMini.length === 8 && answerMini.reduce((a, b) => a + b, 0) === 100, 'answer row shows eight paint shares summing to 100', answerMini);
     await shot('02-answer-revealed');
+  }
+
+  section('the sliders stay after submitting');
+  {
+    await typeInto('#fHex', '#3CA050');
+    await page.click('#startBtn'); await waitQuiz();
+    const rowsN = () => page.$$eval('#rows .row', (e) => e.length);
+    const lastBar = () => page.$eval('#rows .row:last-child .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
+    const hexOfSw = (sel) => page.$eval(sel, (e) => { const c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); });
+    await page.click('#livePreview');
+    await build({ [LEMON]: 40, [CERULEAN]: 60 });
+    const prev = await hexOfSw('#previewSwatch');
+    await page.click('#submitBtn');
+    ok((await rowsN()) === 1 && (await mixW()).join() === '0,0,0,40,0,60,0,0', 'Submit mix: one row, and the sliders still read 40 / 60', await mixW());
+    ok((await hexOfSw('#previewSwatch')) === prev && (await budget()) === 'Ready to submit' && !(await submitDisabled()), 'the preview and the budget line are unchanged and Submit is still enabled');
+    // a small adjustment of the same mix: it starts from where it was
+    await setSlider(CERULEAN, 50);
+    ok((await budget()) === 'Remaining 10%' && (await submitDisabled()), 'nudge one slider down by 10: 10% is free and Submit waits', await budget());
+    await setSlider(LEMON, 50);
+    ok((await budget()) === 'Ready to submit', 'and nudging another up completes it again');
+    await page.click('#submitBtn');
+    ok((await rowsN()) === 2 && (await lastBar()).join() === '0,0,0,50,0,50,0,0' && (await mixW()).join() === '0,0,0,50,0,50,0,0', 'the second row is the adjusted mix; the sliders still read 50 / 50', [await lastBar(), await mixW()]);
+    // submitting without changing anything simply adds the same mix again
+    await page.click('#submitBtn');
+    ok((await rowsN()) === 3 && (await lastBar()).join() === '0,0,0,50,0,50,0,0', 'pressing Submit again without changing anything adds the same mix once more');
+    // the normalized button leaves the raw slider values alone, too
+    await clearMix();
+    await build({ [LEMON]: 25, [CERULEAN]: 50 });
+    await page.click('#submitNormBtn');
+    ok((await lastBar()).join() === '0,0,0,33,0,67,0,0' && (await mixW()).join() === '0,0,0,25,0,50,0,0', 'Submit mix (normalized): the row shows 33 / 67, the sliders still read 25 / 50', [await lastBar(), await mixW()]);
+    // watercolor mode: the paints stay and the automatic white stays with them
+    await page.click('#watercolor');
+    await page.click('#submitBtn');
+    ok((await lastBar()).join() === '0,0,0,25,0,50,25,0' && (await mixW()).join() === '0,0,0,25,0,50,25,0' && (await budget()) === 'Adds 25% white', 'watercolor mode: the row has the added white and the sliders (white included) stay put', [await lastBar(), await mixW()]);
+    await page.click('#watercolor');
+    // the answer still takes over the sliders, as before
+    await page.click('#answerBtn');
+    const afterAnswer = await mixW();
+    ok(afterAnswer.reduce((a, b) => a + b, 0) === 100 && afterAnswer.join() !== '0,0,0,25,0,50,0,0', 'Show answer still moves the sliders to the answer');
+    await page.click('#livePreview');
+    // and a new round starts from zero
+    await page.click('#startBtn'); await waitQuiz();
+    ok((await mixW()).every((v) => v === 0) && (await rowsN()) === 0, 'a new round starts with every slider at 0');
+    await page.click('#answerBtn');
   }
 
   section('no limit on the number of mixes');
@@ -616,10 +665,10 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok((await previewHex()) !== before, 'preview changes while a slider moves');
     await setSlider(RED_W, 0); await setSlider(LEMON, 0);
     ok(await page.$eval('#previewSwatch', (e) => e.classList.contains('empty')), 'preview is empty when every slider is 0');
-    // after submitting, it empties again; the swatch row is the real (100%) result
+    // after submitting, the sliders stay and so does the preview: it still shows the mix that was just submitted
     await build({ [RED_W]: 20, [LEMON]: 80 });
     await page.click('#submitBtn');
-    ok(await page.$eval('#previewSwatch', (e) => e.classList.contains('empty')), 'preview empties after submitting');
+    ok(!(await page.$eval('#previewSwatch', (e) => e.classList.contains('empty'))) && (await previewHex()) === (await expected([20, 0, 0, 80, 0, 0, 0, 0])), 'the preview keeps showing the submitted mix (the sliders did not move)', await previewHex());
     await shot('05-live-preview');
     await page.click('#livePreview');
     ok(!(await visible('#previewCol')), 'unticking hides the preview again');
@@ -653,8 +702,9 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(row.bar.join() === '0,0,0,0,100,0,0,0', 'ultramarine 50 is submitted as ultramarine 100', row.bar);
     ok(row.mix === prev && row.mix === (await expected([0, 0, 0, 0, 100, 0, 0, 0])), 'the submitted colour is exactly the one the preview showed', [row.mix, prev]);
     ok(/^Mix 1 \(normalized from 50%\)$/.test(row.label), 'the row says it was normalized, and from what', row.label);
-    ok((await mixW()).every((v) => v === 0), 'sliders reset after a normalized submission');
+    ok((await mixW()).join() === '0,0,0,0,50,0,0,0' && (await sliderVal(ULTRA)) === 50 && (await swatchHex('#previewSwatch')) === prev, 'the sliders stay as set after a normalized submission (ultramarine still 50, it is not scaled up to 100 on screen)', await mixW());
     // the second example: cadmium red 30 + lemon 20 is submitted as 60 + 40
+    await clearMix();
     await build({ [RED_W]: 30, [LEMON]: 20 });
     const prev2 = await swatchHex('#previewSwatch');
     await page.click('#submitNormBtn');
@@ -662,6 +712,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(row.bar.join() === '60,0,0,40,0,0,0,0' && row.mix === prev2, 'cadmium red 30 + lemon 20 is submitted as 60 + 40', [row.bar, row.mix, prev2]);
     ok(/normalized from 50%/.test(row.label), 'label shows the 50% it came from', row.label);
     // scaled values that are not whole percents are rounded so the row still adds up to exactly 100
+    await clearMix();
     await build({ [CADYEL]: 1, [LEMON]: 1, [ULTRA]: 1 });
     const prev3 = await swatchHex('#previewSwatch');
     await page.click('#submitNormBtn');
@@ -670,12 +721,14 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(row.mix === prev3, 'and the preview shows that same rounded mix', [row.mix, prev3]);
     ok(/normalized from 3%/.test(row.label), 'label shows 3%', row.label);
     // a complete 100% mix behaves like a normal submission: no "normalized" note, identical result
+    await clearMix();
     await build({ [RED_W]: 60, [LEMON]: 40 });
     ok(!(await submitDisabled()) && !(await normDisabled()), 'at 100% both buttons are enabled');
     await page.click('#submitNormBtn');
     row = await lastRow();
     ok(row.bar.join() === '60,0,0,40,0,0,0,0' && /^Mix 4$/.test(row.label) && row.mix === (await expected([60, 0, 0, 40, 0, 0, 0, 0])), 'at 100% it is the plain mix, labelled without a note', [row.bar, row.label]);
     // sliders that were reduced below 100 are not "fixed up" by Submit mix: that button still refuses
+    await clearMix();
     await setSlider(ULTRA, 50);
     const rowsNow = await page.$$eval('#rows .row', (e) => e.length);
     ok(await submitDisabled(), 'Submit mix is disabled at 50% (it still needs a complete mix)');
@@ -771,14 +824,16 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(row.bar.join() === '0,0,0,0,50,30,20,0', 'the history row shows the white that was added', row.bar);
     const wantRgb = await page.evaluate(() => { const r = PM.mix.mixDisplay(PM.paletteMixer, [0, 0, 0, 0, 50, 30, 20, 0]).rgb.map(Math.round); return `rgb(${r[0]}, ${r[1]}, ${r[2]})`; });
     ok(row.mix === wantRgb, 'the submitted result is the padded mix', [row.mix, wantRgb]);
-    ok((await mixW()).join() === '0,0,0,0,0,0,100,0' && (await budget()) === 'Set some paint' && (await submitDisabled()), 'after a watercolor submission the paints are back at 0 and the automatic white is back at 100', await mixW());
+    ok((await mixW()).join() === '0,0,0,0,50,30,20,0' && (await budget()) === 'Adds 20% white' && !(await submitDisabled()), 'after a watercolor submission the paints stay as set and the automatic white stays at 20', await mixW());
     // a full 100% mix gets no extra white
+    await clearMix();
     await build({ [RED_W]: 60, [LEMON]: 40 });
     ok((await budget()) === 'Ready to submit', 'at 100% nothing is added', await budget());
     await page.click('#submitBtn');
     const bar2 = await page.$eval('#rows .row:last-child .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
     ok(bar2.join() === '60,0,0,40,0,0,0,0', 'a full mix is submitted unchanged', bar2);
     // toggling back: normal mode demands 100 again, and white is the user's again, starting at 0
+    await clearMix();
     await setSlider(ULTRA, 50);
     await page.click('#watercolor');
     const wi2 = await page.$eval(`.mix-row[data-i="${WHITE}"]`, (r) => ({ value: +r.querySelector('input').value, disabled: r.querySelector('input').disabled, tag: !r.querySelector('.auto').hidden }));

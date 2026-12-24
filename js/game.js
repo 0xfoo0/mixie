@@ -113,7 +113,6 @@
     refresh();
     return {
       getWeights: weights, total: total, cap: cap,
-      reset: function () { w = w.map(function () { return 0; }); refresh(); },
       // put the sliders at these weights (used to start from the answer); in auto-white mode the white follows from the rest
       setWeights: function (v) { w = v.slice(); if (auto) w[WHITE] = 0; refresh(); },
       // switch the white slider between manual and automatic; a manual white value does not survive the switch
@@ -268,7 +267,7 @@
     var label = 'Mix ' + (r.attempts.length + 1) + (!watercolor() && set !== 100 ? ' (normalized from ' + set + '%)' : '');
     r.attempts.push({ w: w, dE: dE });
     addRow('attempt', w, res, dE, label);
-    state.mix.reset(); // every submission starts again from an empty mix
+    // The sliders stay exactly where they are, so the next try can be a small adjustment of this one.
   }
 
   function reveal() {
