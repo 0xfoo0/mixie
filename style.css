@@ -181,7 +181,7 @@ input.slider:disabled { cursor: default; opacity: 0.5; }
    (a sticky element only sticks inside its parent, and those parents are short). Keep 740 in step with the clamp() at the top. */
 @media (max-width: 740px) {
   html { font-size: 16px; }
-  :root { --bar-h: 4.25rem; --pad: 0.75rem; }
+  :root { --bar-h: 4.25rem; --pad: 0.75rem; --slider-share: 0.6; }
   .app { flex-direction: column; align-items: stretch; gap: 0; padding: 0 var(--pad) 1.5rem; max-width: none; }
   .left, .actions, .quiz-head { display: contents; }
 
@@ -219,13 +219,29 @@ input.slider:disabled { cursor: default; opacity: 0.5; }
   .caption { margin-top: 0.125rem; line-height: 1.2; }
   .quiz-info { flex: none; }
   .mixer { margin-top: 0.25rem; }
-  .mix-row { grid-template-columns: 1fr 3rem; grid-template-areas: "name name" "slider val"; row-gap: 0.125rem; padding: 0.5rem 0; }
+  /* A slider fills a finger-wide stripe, and a finger that lands on one tweaks it instead of scrolling the page. So each slider is
+     only --slider-share (60%) as long as it used to be (the row minus the percentage and one gap), and it sits in the CENTRE of the
+     row: the empty margins on both sides are safe places to put a thumb and scroll. The colour name starts exactly above the
+     slider's left edge (it is not centred), and the percentage sits right after the slider's right edge. No grid gaps are used,
+     so the arithmetic is exact: left margin = (row - slider) / 2. */
+  .mix-row {
+    --slider-len: calc((100% - 3rem - 0.75rem) * var(--slider-share));
+    grid-template-columns: calc((100% - var(--slider-len)) / 2) var(--slider-len) 3.75rem 1fr;
+    grid-template-areas: ". name name name" ". slider val .";
+    column-gap: 0; row-gap: 0.125rem; padding: 0.5rem 0;
+  }
   .mix-row .name { grid-area: name; }
   .mix-row .slider-wrap { grid-area: slider; }
-  .mix-row .val { grid-area: val; }
+  .mix-row .val { grid-area: val; text-align: left; padding-left: 0.75rem; }
   .quiz > .buttons { flex-wrap: wrap; }
   .quiz > .buttons button { flex: 1 1 auto; min-height: 2.75rem; }
   .row { flex-wrap: wrap; gap: 0.5rem 0.75rem; }
   .row .detail { flex: 1 1 100%; }
   .debug-swatches { margin-top: 0.5rem; }
+}
+
+/* The very smallest phones (320px): the names start at the slider's left edge, so they have less room; without this the longest,
+   "Cadmium Red Pale Hue", loses its last letters to an ellipsis. */
+@media (max-width: 335px) {
+  .mix-row .name { font-size: 0.8125rem; } /* 13px; the names are 14px everywhere else */
 }

@@ -984,6 +984,58 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       ok(Math.abs(strip.y - barS.b) < 1.5 && tgt.w > 20 && tgt.h > 20 && prev.w > 20 && tgt.y >= barS.b - 1 && prev.y >= barS.b - 1 && Math.abs(tgt.r - prev.x) < 3, `${tag}: and the target + preview swatches stay just below it, side by side`, [barS, strip, tgt, prev]);
       await p2.evaluate(() => window.scrollTo(0, 0));
 
+      // ---- sliders are short and centred, so there is room to scroll on both sides; names line up with their slider's left edge
+      {
+        const g = await p2.evaluate(() => {
+          const out = [];
+          document.querySelectorAll('#mixRows .mix-row').forEach((row) => {
+            const r = row.getBoundingClientRect(), sl = row.querySelector('.slider-wrap').getBoundingClientRect(), v = row.querySelector('.val').getBoundingClientRect();
+            const nm = row.querySelector('.name').getBoundingClientRect(), dot = row.querySelector('.name i').getBoundingClientRect(), sp = row.querySelector('.name span');
+            out.push({ rowW: r.width, rowL: r.left, rowR: r.right, slL: sl.left, slR: sl.right, slW: sl.width, slY: sl.top + sl.height / 2, vL: v.left, vR: v.right,
+              nameL: nm.left, nameR: nm.right, dotL: dot.left, truncated: sp.scrollWidth > sp.clientWidth + 0.5 });
+          });
+          return { rows: out, rem: parseFloat(getComputedStyle(document.documentElement).fontSize), vw: window.innerWidth };
+        });
+        const r0 = g.rows[0], oldLen = r0.rowW - 3 * g.rem - 0.75 * g.rem, expectedW = 0.6 * oldLen;
+        ok(g.rows.length === 8 && g.rows.every((r) => Math.abs(r.slW - expectedW) < 1.5), `${tag}: every slider is 60% as long as before (${Math.round(r0.slW)}px of ${Math.round(oldLen)}px)`, [r0.slW, expectedW]);
+        ok(g.rows.every((r) => Math.abs((r.slL + r.slR) / 2 - g.vw / 2) < 1.5), `${tag}: every slider is centred on the screen (centre ${((r0.slL + r0.slR) / 2).toFixed(1)} vs ${g.vw / 2})`, g.rows.map((r) => (r.slL + r.slR) / 2));
+        const lm = r0.slL - r0.rowL, rm = r0.rowR - r0.slR;
+        ok(Math.abs(lm - rm) < 1.5 && lm >= 0.2 * r0.rowW && lm >= 70, `${tag}: with equal empty margins on both sides (${Math.round(lm)}px = ${Math.round(100 * lm / r0.rowW)}% of the row each)`, [lm, rm]);
+        ok(g.rows.every((r) => Math.abs(r.dotL - r.slL) < 1.5 && Math.abs(r.nameL - r.slL) < 1.5), `${tag}: each colour name starts exactly at the left edge of its slider (not centred)`, g.rows.map((r) => [r.nameL - r.slL, r.dotL - r.slL]));
+        ok(g.rows.every((r) => !r.truncated && r.nameR <= r.rowR + 0.5), `${tag}: no colour name is cut off or runs out of the row`, g.rows.filter((r) => r.truncated || r.nameR > r.rowR + 0.5).length);
+        ok(g.rows.every((r) => r.vL - r.slR > -1 && r.vL - r.slR < 20 && r.vR <= r.rowR + 0.5), `${tag}: the percentage sits right after the slider's right edge`, [r0.slR, r0.vL]);
+        // nothing interactive lives in either margin
+        const hits = await p2.evaluate(() => {
+          const bad = [];
+          document.querySelectorAll('#mixRows .mix-row').forEach((row, i) => {
+            const r = row.getBoundingClientRect();
+            [r.left + 10, r.right - 10].forEach((x) => {
+              for (let y = r.top + 2; y < r.bottom - 2; y += 6) { const el = document.elementFromPoint(x, y); if (el && (el.closest('.slider-wrap') || el.tagName === 'INPUT')) bad.push([i, Math.round(x), Math.round(y)]); }
+            });
+          });
+          return bad;
+        });
+        ok(hits.length === 0, `${tag}: no slider reaches into either margin (a touch there can only scroll)`, hits.slice(0, 3));
+        const onSlider = await p2.evaluate((x, y) => { const el = document.elementFromPoint(x, y); return !!(el && el.closest('.slider-wrap')); }, (r0.slL + r0.slR) / 2, r0.slY);
+        ok(onSlider || r0.slY < 0 || r0.slY > h, `${tag}: (sanity: the middle of a slider is a slider)`);
+        // a real swipe that starts in a margin scrolls the page and moves no slider. (Each on a page of its own: a swipe leaves
+        // scroll momentum running in the browser, which must not leak into the other checks that reuse this page.)
+        for (const side of ['left', 'right']) {
+          const p3 = await browser.newPage();
+          await p3.setViewport({ width: w, height: h, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+          await p3.goto('file://' + path.join(root, 'index.html'));
+          await p3.click('#shuffleBtn'); await p3.waitForSelector('#quiz:not([hidden])');
+          const x = await p3.evaluate((side) => { const r = document.querySelector('.mix-row').getBoundingClientRect(); return Math.round(side === 'left' ? r.left + 12 : r.right - 12); }, side);
+          const startY = Math.round(h * 0.75), before = await p3.evaluate(() => window.scrollY);
+          await p3.touchscreen.touchStart(x, startY);
+          for (let k = 1; k <= 6; k++) await p3.touchscreen.touchMove(x, startY - k * 40);
+          await p3.touchscreen.touchEnd();
+          const after = await p3.evaluate(() => ({ y: window.scrollY, w: PM.game.state.mix.getWeights().join() }));
+          ok(after.y > before + 40 && after.w === '0,0,0,0,0,0,0,0', `${tag}: swiping in the ${side} margin scrolls the page (${Math.round(before)} -> ${Math.round(after.y)}px) and leaves every slider at 0`, after);
+          await p3.close();
+        }
+      }
+
       // ---- Restart: straight back to page 1, picker on the colour last picked, no dialog
       await setS(p2, 3, 30); await setS(p2, 5, 70); await p2.click('#submitBtn');   // some history, mid-round
       await setS(p2, 2, 20);
@@ -992,7 +1044,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       ok(log.dialogs.length === 0, `${tag}: with no confirmation dialog`, log.dialogs);
       ok(await shown(p2, '#sv') && await shown(p2, '#startBtn') && !(await shown(p2, '.right')) && !(await shown(p2, '#restartBtn')), `${tag}: page 1 is back`);
       ok((await hexOf(p2)) === picked && (await p2.evaluate(() => PM.picker.getRgb().join())) === '111,184,74', `${tag}: and the picker is still on the colour that was picked`, [await hexOf(p2), picked]);
-      ok(await p2.$eval('#livePreview', (e) => e.checked) && await p2.evaluate(() => window.scrollY) === 0, `${tag}: options kept, page at the top`);
+      { const keep = { liveChecked: await p2.$eval('#livePreview', (e) => e.checked), scrollY: await p2.evaluate(() => window.scrollY) }; ok(keep.liveChecked && keep.scrollY === 0, `${tag}: options kept, page at the top`, keep); }
       // a fresh round afterwards is really fresh
       await p2.click('#startBtn'); await p2.waitForSelector('#quiz:not([hidden])');
       ok((await p2.evaluate(() => PM.game.state.mix.getWeights().every((v) => v === 0))) && (await p2.$$eval('#rows .row', (e) => e.length)) === 0, `${tag}: Start after Restart gives an empty round`);
@@ -1014,6 +1066,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       await p2.waitForFunction(() => /Full solve|Live preview/.test(document.getElementById('dbgStats').textContent), { timeout: 5000 });
       ok(await shown(p2, '#sv') && await shown(p2, '#debugPane') && await shown(p2, '#dbgRows') && !(await shown(p2, '#startBtn')) && !(await shown(p2, '#restartBtn')), `${tag}: debug mode shows the picker with the best mix under it, and no Start`);
       ok((await overflow(p2)) <= 0, `${tag}: debug page has no sideways scrolling`, await overflow(p2));
+      { const c = await p2.evaluate(() => [...document.querySelectorAll('#dbgRows .slider-wrap')].map((e) => { const b = e.getBoundingClientRect(); return (b.left + b.right) / 2 - window.innerWidth / 2; })); ok(c.length === 8 && c.every((d) => Math.abs(d) < 1.5), `${tag}: the frozen debug sliders are centred the same way`, c); }
       await p2.click('#debugBtn');
       ok(log.errs.length === 0, `${tag}: no errors`, log.errs);
       await p2.close();
