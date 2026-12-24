@@ -64,12 +64,10 @@ h1 { font-size: 1rem; font-weight: 600; margin: 0 0 0.875rem; }
 .picked-swatch { width: 3rem; height: 1.75rem; border: 1px solid var(--border); border-radius: 0.1875rem; margin-left: auto; }
 
 .buttons { display: flex; gap: 0.625rem; margin-top: 1rem; }
-/* The two start buttons have long labels ("Start with the picked color"), too long to sit in one row beside the checkboxes in the 330px column.
-   So they share the full row, two balanced lines each (as they do on phones), and the checkboxes go on the line below them. */
-.actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1.125rem; }
-.actions .buttons { flex: 1 1 100%; }
+/* the two start buttons share the row: each takes half, the long label wrapping onto two balanced lines (as it does on phones) */
 .actions .buttons button { flex: 1 1 0; text-wrap: balance; }
-.options { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.25rem 1rem; }
+/* The option checkboxes sit in the practice panel between the target swatches and "Your mix" (on phones they are the sticky top bar, see below) */
+.options { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.875rem; }
 .options .check { margin: 0; font-size: 0.8125rem; white-space: nowrap; }
 input[type="checkbox"] { width: 0.8125rem; height: 0.8125rem; }
 button {

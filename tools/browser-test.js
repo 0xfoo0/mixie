@@ -938,6 +938,56 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(sc[sc.length - 1] >= Math.max(...sc.slice(0, -1)) - 1e-9, 'the answer is at least as good as the watercolor attempts', sc);
   }
 
+  section('option checkboxes: where they live');
+  {
+    const shownIn = (pg, sel) => pg.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }).catch(() => false);
+    const home = (pg) => pg.evaluate(() => {
+      const o = document.getElementById('options'), r = o.getBoundingClientRect(), q = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return { parent: o.parentElement.id || o.parentElement.className, inQuiz: document.getElementById('quiz').contains(o), inLeft: document.querySelector('.left').contains(o),
+        top: r.top, bottom: r.bottom, swatchesBottom: q('.swatch-pair').bottom, mixerTop: q('.mixer').top, boxes: [...o.querySelectorAll('input')].map((i) => i.checked).join() };
+    });
+    const pw = await browser.newPage();
+    await pw.setViewport({ width: 1100, height: 800 });
+    await pw.goto('file://' + path.join(root, 'index.html'));
+    let h = await home(pw);
+    ok(h.inQuiz && !h.inLeft && h.parent === 'quiz', 'two-column layout: the checkboxes belong to the practice panel', h);
+    ok(await pw.evaluate(() => document.querySelectorAll('.left input[type="checkbox"]').length === 0 && document.querySelector('.actions').children.length === 1), 'and the left panel has none: its action area holds only the two start buttons');
+    ok(!(await shownIn(pw, '#livePreview')) && !(await shownIn(pw, '#watercolor')), 'before a round the practice panel is not shown, so neither are they');
+    await pw.click('#shuffleBtn'); await pw.waitForSelector('#quiz:not([hidden])');
+    h = await home(pw);
+    ok(await shownIn(pw, '#livePreview') && await shownIn(pw, '#watercolor'), 'during a round they are shown');
+    ok(h.top >= h.swatchesBottom - 0.5 && h.bottom <= h.mixerTop + 0.5, 'below the target / preview swatches and above "Your mix"', [h.swatchesBottom, h.top, h.bottom, h.mixerTop]);
+    // the two start buttons share a row (the left panel is no longer crammed)
+    const startRow = await pw.evaluate(() => { const a = document.getElementById('startBtn').getBoundingClientRect(), b = document.getElementById('shuffleBtn').getBoundingClientRect(); return { sameRow: Math.abs(a.top - b.top) < 1, h: a.height, w: [a.width, b.width] }; });
+    ok(startRow.sameRow && startRow.h < 70 && startRow.w.every((x) => x > 130), 'the two start buttons share one row with room to spare (two lines each, not squeezed)', startRow);
+    // they still work from there, and keep their state from round to round
+    await pw.click('#livePreview'); await pw.click('#watercolor');
+    ok(await shownIn(pw, '#previewCol'), 'ticking Live preview in the practice panel still shows the preview');
+    await pw.click('#shuffleBtn'); await pw.waitForSelector('#quiz:not([hidden])');
+    ok((await home(pw)).boxes === 'true,true', 'a new round keeps both boxes ticked', (await home(pw)).boxes);
+    // not in debug mode
+    await pw.click('#debugBtn');
+    ok(!(await shownIn(pw, '#livePreview')), 'debug mode shows no checkboxes');
+    await pw.click('#debugBtn');
+    ok(await shownIn(pw, '#livePreview'), 'and leaving debug mode brings them back');
+    // across the phone breakpoint, without reloading: the same element moves, with its state
+    await pw.setViewport({ width: 600, height: 800 });
+    await pw.waitForFunction(() => document.getElementById('options').parentElement.classList.contains('app'), { timeout: 3000 });
+    h = await home(pw);
+    ok(h.parent === 'app' && !h.inQuiz && h.boxes === 'true,true', 'shrinking the window to phone size moves the checkboxes to the top of the page, still ticked', h);
+    ok(await shownIn(pw, '#livePreview') && Math.abs((await pw.$eval('#options', (e) => e.getBoundingClientRect().top))) < 1, 'and they are the sticky bar at the very top');
+    await pw.setViewport({ width: 1100, height: 800 });
+    await pw.waitForFunction(() => document.getElementById('quiz').contains(document.getElementById('options')), { timeout: 3000 });
+    h = await home(pw);
+    ok(h.inQuiz && h.top >= h.swatchesBottom - 0.5 && h.bottom <= h.mixerTop + 0.5 && h.boxes === 'true,true', 'growing it back puts them between the swatches and "Your mix" again, still ticked', h);
+    // the first page of the phone layout has them too (no round needed)
+    const pp = await browser.newPage();
+    await pp.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await pp.goto('file://' + path.join(root, 'index.html'));
+    ok((await home(pp)).parent === 'app' && await shownIn(pp, '#livePreview') && await shownIn(pp, '#sv'), 'phone, picker page: the checkboxes are at the top even though no round has started');
+    await pp.close(); await pw.close();
+  }
+
   section('debug button look');
   {
     const look = (sel) => page.$eval(sel, (e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopColor, c.color].join(' | '); });
@@ -1112,6 +1162,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       const bar = await box(p2, '.options');
       ok(await shown(p2, '#livePreview') && await shown(p2, '#watercolor') && Math.abs(bar.y) < 1 && bar.w >= w - 1, `${tag}: the option checkboxes are in a bar at the very top`, bar);
       ok((await p2.evaluate(() => getComputedStyle(document.querySelector('.options')).position)) === 'sticky', `${tag}: and that bar is sticky`);
+      ok(await p2.evaluate(() => { const o = document.getElementById('options'); return o.parentElement.classList.contains('app') && o.parentElement.firstElementChild === o; }), `${tag}: it is the first thing on the page, directly under the app container (moved there from the practice panel)`);
 
       // ---- Start -> page 2
       await p2.click('#livePreview');                       // a setting made on page 1 must still be there on page 2

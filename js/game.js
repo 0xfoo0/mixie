@@ -381,6 +381,19 @@
   dom.debugBtn.addEventListener('click', function () { setDebug(!state.debug); });
   P.onInput(scheduleDebug);
 
+  // Where the two option checkboxes (and, on phones, the Restart button) live. In the two-column layouts they are in the practice panel between the
+  // target swatches and "Your mix" (their home in index.html). On phones style.css turns them into a bar stuck to the top of BOTH pages, which
+  // needs them to be a direct child of .app (the practice panel is hidden on the picker page). So this one element, with its state and
+  // listeners, is moved there whenever the window is phone-sized, and back when it is not.
+  var PHONE = window.matchMedia('(max-width: 740px)'); // keep in step with the media query in style.css
+  var appEl = document.querySelector('.app'), optionsEl = $('options'), mixerEl = document.querySelector('.mixer');
+  function placeOptions() {
+    if (PHONE.matches) appEl.insertBefore(optionsEl, appEl.firstChild);
+    else dom.quiz.insertBefore(optionsEl, mixerEl);
+  }
+  placeOptions();
+  if (PHONE.addEventListener) PHONE.addEventListener('change', placeOptions); else PHONE.addListener(placeOptions);
+
   updatePanes();
 
   PM.game = { state: state, submit: submit, normalized: normalized }; // (what the tests need to reach)

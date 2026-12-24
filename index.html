@@ -51,11 +51,6 @@
           <button id="startBtn" class="primary" type="button">Start with the picked color</button>
           <button id="shuffleBtn" type="button">Start with a random color</button>
         </div>
-        <div class="options">
-          <label class="check" title="Show the colour your current slider values would give, scaled up to 100%"><input id="livePreview" type="checkbox"> Live preview</label>
-          <label class="check" title="Add white so your paints plus white always make 100%: the mix is diluted, like a wash"><input id="watercolor" type="checkbox"> Watercolor mode</label>
-          <button id="restartBtn" class="danger" type="button" title="Drop this round and go back to choosing a colour (the picker stays on the colour you last picked)">Restart (back to picker)</button>
-        </div>
       </div>
 
       <button id="debugBtn" class="debug-btn" type="button" aria-pressed="false">Just calculate</button>
@@ -82,6 +77,14 @@
           <div class="quiz-info">
             <div id="notice" class="notice" hidden></div>
           </div>
+        </div>
+
+        <!-- The two option checkboxes. Home is here, in the practice panel (two-column layouts). On phones game.js moves this same element to the
+             top of the page, where style.css makes it the sticky bar of both pages. -->
+        <div id="options" class="options">
+          <label class="check" title="Show the colour your current slider values would give, scaled up to 100%"><input id="livePreview" type="checkbox"> Live preview</label>
+          <label class="check" title="Add white so your paints plus white always make 100%: the mix is diluted, like a wash"><input id="watercolor" type="checkbox"> Watercolor mode</label>
+          <button id="restartBtn" class="danger" type="button" title="Drop this round and go back to choosing a colour (the picker stays on the colour you last picked)">Restart (back to picker)</button>
         </div>
 
         <div class="mixer">

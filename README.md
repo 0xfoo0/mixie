@@ -7,9 +7,10 @@ but yet do not know how to mix the paints to get what they desire.
 # Usage
 
 Use [github page](https://0xfoo0.github.io/mixie/), or clone the repo and open the index.html file in browser. 
-The interface should be intuitive enough: 
-pick or randomly select a target color, hit start, and try to guess the closest color combo 
-with the sliders on the right.
+The interface goes from left to right (on mobile or narrow windoes this becomes a two-screen layout), 
+top to bottom.
+You pick or randomly select a target color on the left, then try to guess the closest color combo 
+with the sliders & request a computed reference answer on the right. Rinse and repeat.
 
 ![Screenshot showing the entire interface](assets/screenshot.png)
 
@@ -23,6 +24,12 @@ making another attempt or review the answer.
 To make it less overwhelming though, there is also a live preview mode, and a debug mode where 
 the program simply computes the best combo whenever user picks a color.  
 
-Note that many colors are not reachable using these primaries plus w/b. 
+
+# Limitation / TODO
+
+Many colors are not reachable using these primaries plus w/b. 
 The program will try to present the closest possible combo as the answer.  
+However, the current scoring method may not be the most desirable or of practical help.
+For example, a vibrant purple will be approximated by ultramarine plus white
+but reporting a dull purple might be more useful.
 
