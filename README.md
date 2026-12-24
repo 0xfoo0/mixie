@@ -10,7 +10,10 @@ Use [github page](https://0xfoo0.github.io/mixie/), or clone the repo and open t
 The interface should be intuitive enough: 
 pick or randomly select a target color, hit start, and try to guess the closest color combo 
 with the sliders on the right.
-No status is saved, so if you think you broke anything, just refresh and it will reset.
+
+![Screenshot showing the entire interface](assets/screenshot.png)
+
+No status is saved. If you think you broke anything, just refresh and it will reset.
 
 Originally inspired by [colorfle](https://colorfle.com/practice/) (random target color, fixed candidate color ratios, with complex swatches)
 and other sites like it,
