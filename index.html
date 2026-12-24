@@ -13,7 +13,7 @@
     <section class="left" aria-label="Colour picker">
       <h1>Paint mixing practice</h1>
 
-      <div id="presetRow" class="preset-row">
+      <div id="presetRow" class="preset-row" hidden> <!-- stays hidden unless presets.js loads and has at least one valid colour (picker.js shows it) -->
         <label for="preset">Preset</label>
         <select id="preset"><option value="">(none)</option></select>
       </div>
@@ -97,12 +97,16 @@
       </div>
 
       <div id="debugPane" class="debug-pane" hidden>
-        <div class="debug-title">Debug: best achievable mix for the picked colour</div>
+        <div class="debug-title">Debug: best achievable mixes for the picked colour</div>
         <div class="debug-swatches">
           <div><div id="dbgTarget" class="dbg-swatch"></div><div class="caption">Target</div></div>
-          <div><div id="dbgMix" class="dbg-swatch"></div><div class="caption">Best mix</div></div>
+          <div id="dbgSimpleCol"><div id="dbgSimpleMix" class="dbg-swatch"></div><div class="caption">Simple mix</div></div>
+          <div><div id="dbgMix" class="dbg-swatch"></div><div id="dbgBestCaption" class="caption">Absolute best</div></div>
         </div>
-        <div id="dbgRows" class="mix-rows frozen" aria-label="Best mix (read-only sliders)"></div>
+        <div id="dbgSimpleTitle" class="debug-subtitle"></div>
+        <div id="dbgRowsSimple" class="mix-rows frozen" aria-label="Simple mix (read-only sliders)"></div>
+        <div id="dbgBestTitle" class="debug-subtitle"></div>
+        <div id="dbgRows" class="mix-rows frozen" aria-label="Absolute best mix (read-only sliders)"></div>
         <div id="dbgStats" class="debug-stats"></div>
       </div>
     </section>

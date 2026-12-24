@@ -156,7 +156,9 @@ input.slider:disabled { cursor: default; opacity: 0.5; }
 /* ---------- debug pane ---------- */
 .debug-title { font-weight: 600; margin-bottom: 0.875rem; }
 .debug-swatches { display: flex; gap: 0.75rem; margin-bottom: 1.125rem; }
-.dbg-swatch { width: 6rem; height: 6rem; border: 1px solid var(--border); }
+.debug-swatches > div { flex: 1 1 0; min-width: 0; max-width: 6rem; }
+.dbg-swatch { width: 100%; aspect-ratio: 1; border: 1px solid var(--border); }
+.debug-subtitle { font-weight: 600; font-size: 0.8125rem; margin: 1rem 0 0.375rem; }
 .debug-stats { margin-top: 1rem; color: var(--muted); font-size: 0.75rem; line-height: 1.6; }
 
 /* ---------- touch screens: bigger things to hit ---------- */

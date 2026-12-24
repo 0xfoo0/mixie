@@ -132,6 +132,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const presetFile = fs2.readFileSync(path.join(root, 'presets.js'), 'utf8');
     const shipped = new Function('window', presetFile + '; return window.PM.PRESETS;')({ PM: undefined, }) ;
     ok(await visible('#presetRow'), 'the Preset row is shown');
+    ok(/id="presetRow"[^>]*\bhidden\b/.test(fs2.readFileSync(path.join(root, 'index.html'), 'utf8')), 'but the markup starts it hidden, so a missing presets.js can never make it flash up and vanish'); // (fs2 is defined just above)
     const texts = await optionTexts();
     ok(texts[0] === '(none)' && texts.length === 1 + shipped.length && texts.slice(1).join('|') === shipped.map((p) => p.name).join('|'), '"(none)" first, then the presets from presets.js in file order', texts);
     ok((await val('#preset')) === '', '"(none)" is selected at first');
@@ -195,9 +196,17 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       const warns = [], errs = [];
       p2.on('console', (m) => { if (m.type() === 'warn' || m.type() === 'warning') warns.push(m.text()); if (m.type() === 'error') errs.push(m.text()); });
       p2.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+      // record whether the Preset row is ever visible while the page loads (a row that flashes up and then vanishes
+      // is what happened on GitHub Pages when presets.js had not been committed)
+      await p2.evaluateOnNewDocument(() => {
+        window.__rowEverShown = false;
+        const check = () => { const r = document.getElementById('presetRow'); if (r && !r.hidden) window.__rowEverShown = true; };
+        new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+        document.addEventListener('readystatechange', check);
+      });
       await p2.goto('file://' + path.join(dir, 'index.html'));
       const r = {
-        label, warns, errs,
+        label, warns, errs, everShown: await p2.evaluate(() => window.__rowEverShown),
         rowShown: await p2.$eval('#presetRow', (e) => !e.hidden),
         options: await p2.$$eval('#preset option', (e) => e.map((o) => o.textContent)),
         pickerWorks: await (async () => { await p2.focus('#fHex'); await p2.$eval('#fHex', (e) => e.select()); await p2.keyboard.type('#123456'); return (await p2.evaluate(() => PM.picker.getRgb())).join() === '18,52,86'; })(),
@@ -207,6 +216,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     };
     {
       const v = await variant('mixed', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS=[{name:'Good',hex:'#112233'},{name:'NoHex'},{name:'BadHex',hex:'#12'},{hex:'#abc'},null,{name:'  Short  ',hex:'FA0'},{name:'Num',hex:123},{name:5,hex:'#000000'}];})();");
+      ok(v.r.everShown, 'with valid presets the row does appear (so the probe above can tell the difference)', v.r.everShown);
       ok(v.r.rowShown && v.r.options.join('|') === '(none)|Good|#AABBCC|Short|5', 'bad entries are skipped, nameless ones show their hex, names are trimmed, # is optional', v.r.options);
       ok(v.r.warns.filter((w) => /presets\.js: entry \d+ skipped/.test(w)).length === 4, 'each skipped entry is reported in the console with its position', v.r.warns);
       ok(v.r.errs.length === 0 && v.r.pickerWorks, 'the page and the picker still work', v.r.errs);
@@ -217,21 +227,25 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     {
       const v = await variant('empty', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS=[];})();");
       ok(!v.r.rowShown && v.r.pickerWorks && v.r.errs.length === 0, 'an empty list hides the dropdown', v.r);
+      ok(!v.r.everShown, 'and the row never flashes up while loading', v.r.everShown);
       await v.close();
     }
     {
       const v = await variant('missing', null);
       ok(!v.r.rowShown && v.r.pickerWorks, 'a missing presets.js hides the dropdown and nothing else breaks');
+      ok(!v.r.everShown, 'and the row never flashes up while loading (the GitHub Pages bug: the file had not been committed)', v.r.everShown);
       await v.close();
     }
     {
       const v = await variant('wrong type', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS='red';})();");
       ok(!v.r.rowShown && v.r.pickerWorks && v.r.warns.some((w) => /must be a list/.test(w)), 'a non-list is ignored with a warning', v.r.warns);
+      ok(!v.r.everShown, 'and the row never flashes up while loading', v.r.everShown);
       await v.close();
     }
     {
       const v = await variant('syntax error', "(function(){ PM.PRESETS = [ {name:'x', hex:'#fff'} ; })();");
       ok(!v.r.rowShown && v.r.pickerWorks, 'a syntax error in presets.js hides the dropdown but the app still works');
+      ok(!v.r.everShown, 'and the row never flashes up while loading', v.r.everShown);
       await v.close();
     }
     {
@@ -345,10 +359,11 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await build({ [ALIZARIN]: 30, [CADYEL]: 30 }); // an unfinished mix when the round ends
     await page.click('#answerBtn');
     const rows = await page.$$eval('#rows .row', (e) => e.map((r) => ({ cls: r.className, border: getComputedStyle(r).border, score: r.querySelector('.score').textContent })));
-    ok(rows.length === 3 && rows[2].cls.includes('answer'), 'Show answer appends an answer row at the bottom', rows);
-    ok(/1px solid rgb\(0, 0, 0\)/.test(rows[2].border), 'answer row has a thin black outline', rows[2].border);
+    const nAnswers = await page.evaluate(() => { const r = PM.game.state.round; return PM.solver.solveAnswers(PM.paletteMixer, r.target.lab, { seeds: r.attempts.map((x) => x.w) }).same ? 1 : 2; });
+    ok(rows.length === 2 + nAnswers && rows.slice(2).every((r) => r.cls.includes('answer')), 'Show answer appends its answer row(s) at the bottom (one if the simple mix is already the best, else two)', [rows.map((r) => r.cls), nAnswers]);
+    ok(rows.slice(2).every((r) => /1px solid rgb\(0, 0, 0\)/.test(r.border)), 'answer rows have a thin black outline', rows.slice(2).map((r) => r.border));
     ok(!rows[0].cls.includes('answer') && !/rgb\(0, 0, 0\)/.test(rows[0].border), 'attempt rows have no black outline', rows[0].border);
-    ok(parseFloat(rows[2].score) >= Math.max(parseFloat(rows[0].score), parseFloat(rows[1].score)) - 1e-9, 'answer never scores below the player\'s attempts', rows.map((r) => r.score));
+    ok(rows.slice(2).every((r) => parseFloat(r.score) >= Math.max(parseFloat(rows[0].score), parseFloat(rows[1].score)) - 1e-9), 'every answer scores at least as well as the player\'s attempts', rows.map((r) => r.score));
     ok((await submitDisabled()) && (await page.$eval('#answerBtn', (e) => e.disabled)), 'buttons disabled after the answer');
     const ansBar = await page.$eval('#rows .row.answer .mini', (e) => [...e.children].map((c) => parseInt(c.style.flexBasis, 10)));
     ok((await mixW()).join() === ansBar.join() && await page.$$eval('#mixRows input.slider', (e) => e.every((x) => !x.disabled)), 'after the answer the sliders are live again and start at the answer (the unfinished mix is replaced)', [await mixW(), ansBar]);
@@ -376,7 +391,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   await page.click('#startBtn');
   await waitQuiz();
   await page.click('#answerBtn');
-  ok((await page.$$eval('#rows .row', (e) => e.length)) === 1, 'answer can be revealed before any mix was submitted');
+  ok((await page.$$eval('#rows .row', (e) => e.length)) === (await page.evaluate(() => PM.solver.solveAnswers(PM.paletteMixer, PM.game.state.round.target.lab).same ? 1 : 2)), 'answer can be revealed before any mix was submitted');
 
   section('experimenting after the answer');
   {
@@ -433,6 +448,96 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok((await mixW()).every((v) => v === 0) && (await budget()) === 'Remaining 100%' && await page.$$eval('#mixRows input.slider', (e) => e.every((x) => !x.disabled)), 'a new round: sliders back at 0 and usable, budget open', [await mixW(), await budget()]);
     ok((await page.$$eval('#rows .row', (e) => e.length)) === 0, 'a new round: history is empty');
     await page.click('#answerBtn');
+  }
+
+  section('two answers: simple first, absolute best second');
+  {
+    // targets found with the same solver the page uses (it is deterministic)
+    const find = (cands, wantSame) => page.evaluate((cands, wantSame) => { for (const rgb of cands) { if (PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(rgb)).same === wantSame) return rgb; } return null; }, cands, wantSame);
+    const twoRgb = await find([[158, 200, 50], [184, 228, 151], [46, 95, 127], [167, 171, 33], [120, 75, 40]], false);
+    const oneRgb = await find([[60, 160, 80], [240, 120, 20], [30, 150, 150]], true);
+    ok(twoRgb !== null && oneRgb !== null, 'test targets found: one with two different answers, one with a single answer', [twoRgb, oneRgb]);
+    const toHex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+    const answerRows = () => page.$$eval('#rows .row.answer', (e) => e.map((r) => ({
+      label: r.querySelector('.label').textContent, score: parseFloat(r.querySelector('.score').textContent),
+      bar: [...r.querySelectorAll('.mini .seg')].map((c) => parseInt(c.style.flexBasis, 10)),
+      border: getComputedStyle(r).border, swatch: getComputedStyle(r.querySelector('.pair .sw')).backgroundColor,
+    })));
+    const primariesIn = (bar) => bar.slice(0, 6).filter((v) => v > 0).length;
+    const expectedFor = (rgb) => page.evaluate((rgb) => { const a = PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(rgb)); return { simple: a.simple.w, best: a.best.w, same: a.same, simpleP: a.simple.primaries, bestP: a.best.primaries }; }, rgb);
+
+    // ---- a target where the absolute best beats the simple one
+    await typeInto('#fHex', toHex(twoRgb));
+    await page.click('#startBtn'); await waitQuiz();
+    await page.click('#answerBtn');
+    const exp = await expectedFor(twoRgb);
+    let rows = await answerRows();
+    ok(rows.length === 2 && !exp.same, 'a target with two different answers shows two answer rows', rows.length);
+    ok(/^Simple mix: at most 3 primaries/.test(rows[0].label) && /^Absolute best, all paints/.test(rows[1].label), 'the SIMPLE answer comes first, the ABSOLUTE best second', rows.map((r) => r.label));
+    ok(rows[0].bar.join() === exp.simple.join() && rows[1].bar.join() === exp.best.join(), 'the rows show what the solver computed', [rows.map((r) => r.bar), exp]);
+    ok(primariesIn(rows[0].bar) <= 3 && rows[0].bar.reduce((a, b) => a + b, 0) === 100 && rows[1].bar.reduce((a, b) => a + b, 0) === 100, 'the simple row uses at most 3 primaries; both rows add up to 100%', rows.map((r) => r.bar));
+    ok(rows[1].score >= rows[0].score && rows[1].bar.join() !== rows[0].bar.join(), 'the second (absolute best) scores at least as well and is a different mix', rows.map((r) => r.score));
+    ok(rows[0].label.includes('(' + exp.simpleP + ' used)') && rows[1].label.includes('(' + exp.bestP + ' primaries used)'), 'each label says how many primaries it uses', rows.map((r) => r.label));
+    ok(rows.every((r) => /1px solid rgb\(0, 0, 0\)/.test(r.border)), 'both answer rows have the black outline');
+    const lastTwo = await page.$$eval('#rows .row', (e) => e.slice(-2).map((r) => r.classList.contains('answer')));
+    ok(lastTwo.join() === 'true,true', 'and they are the last two rows, in that order');
+    ok((await mixW()).join() === exp.simple.join(), 'the experiment sliders start at the FIRST (simple) answer', [await mixW(), exp.simple]);
+    ok((await page.$eval('#previewSwatch', (e) => getComputedStyle(e).backgroundColor)) === rows[0].swatch, 'and the temporary preview shows the simple answer\'s colour');
+    await shot('12-two-answers');
+    await page.click('#debugBtn');   // debug mode shows both too
+    // (debug mode was used earlier in this run, so wait for THIS colour's result, not for leftover text from the previous one)
+    await page.waitForFunction((a, b) => /Full solve/.test(document.getElementById('dbgStats').textContent) &&
+      [...document.querySelectorAll('#dbgRowsSimple .mix-row input')].map((e) => +e.value).join() === a &&
+      [...document.querySelectorAll('#dbgRows .mix-row input')].map((e) => +e.value).join() === b, { timeout: 8000 }, exp.simple.join(), exp.best.join());
+    {
+      const d = await page.evaluate(() => {
+        const vals = (id) => [...document.querySelectorAll('#' + id + ' .mix-row input')].map((e) => +e.value);
+        const shown = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        return { simple: vals('dbgRowsSimple'), best: vals('dbgRows'), simpleShown: shown('dbgRowsSimple') && shown('dbgSimpleCol') && shown('dbgSimpleTitle'),
+          captions: [...document.querySelectorAll('.debug-swatches .caption')].map((e) => e.textContent), titles: [document.getElementById('dbgSimpleTitle').textContent, document.getElementById('dbgBestTitle').textContent],
+          stats: document.getElementById('dbgStats').textContent, swatches: [...document.querySelectorAll('.dbg-swatch')].map((e) => Math.round(e.getBoundingClientRect().width)) };
+      });
+      ok(d.simpleShown && d.simple.join() === exp.simple.join() && d.best.join() === exp.best.join(), 'debug mode shows both mixes on frozen sliders, simple above absolute best', [d.simple, d.best]);
+      ok(d.captions.join() === 'Target,Simple mix,Absolute best' && /^Simple: at most 3 primaries/.test(d.titles[0]) && /^Absolute best/.test(d.titles[1]), 'with captions and titles', [d.captions, d.titles]);
+      ok(/Simple: score \d+\.\d%/.test(d.stats) && /Absolute best: score \d+\.\d%/.test(d.stats), 'and both scores in the stats', d.stats);
+      ok(d.swatches.length === 3 && d.swatches.every((w) => w > 60), 'three swatches', d.swatches);
+    }
+    // ---- a target where the simple mix is already the best: one answer
+    await typeInto('#fHex', toHex(oneRgb));
+    await page.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent) && getComputedStyle(document.getElementById('dbgTarget')).backgroundColor === 'rgb(60, 160, 80)', { timeout: 8000 }).catch(() => {});
+    {
+      const expOne = await expectedFor(oneRgb);
+      await page.waitForFunction((w) => [...document.querySelectorAll('#dbgRows .mix-row input')].map((e) => +e.value).join() === w, { timeout: 8000 }, expOne.best.join());
+      const d = await page.evaluate(() => {
+        const shown = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        return { simpleShown: shown('dbgRowsSimple') || shown('dbgSimpleCol') || shown('dbgSimpleTitle'), caption: document.getElementById('dbgBestCaption').textContent, title: document.getElementById('dbgBestTitle').textContent, stats: document.getElementById('dbgStats').textContent };
+      });
+      ok(expOne.same && !d.simpleShown && d.caption === 'Best mix' && /already simple/.test(d.title) && !/Simple:/.test(d.stats) && /^Best: score/m.test(d.stats), 'debug mode: when the simple mix already is the best there is one block, titled as such', d);
+    }
+    await page.click('#debugBtn');
+    await page.click('#debugBtn'); await page.click('#debugBtn'); // (leave debug mode off)
+    // back to the round for the one-answer check in the normal view
+    await page.click('#startBtn'); await waitQuiz();
+    await page.click('#answerBtn');
+    rows = await answerRows();
+    const expOne = await expectedFor(oneRgb);
+    ok(rows.length === 1 && expOne.same, 'a target whose simple mix is already the best shows just ONE answer row', rows.length);
+    ok(/^Computed best mix - already simple, it uses only \d primar(y|ies)$/.test(rows[0].label) || /^Closest achievable mix.* - already simple/.test(rows[0].label), 'labelled as the best mix that is already simple', rows[0].label);
+    ok(rows[0].bar.join() === expOne.simple.join() && primariesIn(rows[0].bar) <= 3, 'and it is the simple answer, with at most 3 primaries', rows[0].bar);
+    await page.click('#restartBtn').catch(() => {});
+
+    // ---- on a 320px phone, debug mode with three swatches and two blocks still fits
+    {
+      const p2 = await browser.newPage();
+      await p2.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      await p2.goto('file://' + path.join(root, 'index.html'));
+      await p2.evaluate((hex) => { const e = document.getElementById('fHex'); e.focus(); e.value = hex; e.dispatchEvent(new Event('input', { bubbles: true })); }, toHex(twoRgb));
+      await p2.click('#debugBtn');
+      await p2.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent) && document.getElementById('dbgRowsSimple').children.length === 8, { timeout: 8000 });
+      const m = await p2.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, sw: [...document.querySelectorAll('.dbg-swatch')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height), Math.round(b.right)]; }), vw: window.innerWidth }));
+      ok(m.over <= 0 && m.sw.length === 3 && m.sw.every(([w, h, r]) => Math.abs(w - h) <= 1 && r <= m.vw), '320px phone: debug mode with the three swatches fits without sideways scrolling, swatches stay square', m);
+      await p2.close();
+    }
   }
 
   section('shuffle');
@@ -717,7 +822,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     }
     ok(rows.every((r) => r.label === r.value + '%'), 'each slider has its percentage to the right', rows);
     ok(rows.reduce((a, r) => a + r.value, 0) === 100, 'the shares sum to 100', rows.map((r) => r.value));
-    const expectedW = await page.evaluate(() => PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
+    const expectedW = await page.evaluate(() => PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).best.w);
     ok(rows.map((r) => r.value).join() === expectedW.join(), 'the sliders show exactly the solver\'s best mix', [rows.map((r) => r.value), expectedW]);
     ok(rows.every((r) => r.unused === (r.value === 0)), 'paints the best mix does not use are dimmed');
     ok((await page.$$eval('#dbgRows .mix-row .temp:not(.auto)', (e) => e.length)) === 6, 'the warm/cool tags are shown here too');
@@ -742,7 +847,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const [r, g, b] = await rgbFields();
     const tgtNow = await page.$eval('#dbgTarget', (e) => getComputedStyle(e).backgroundColor);
     ok(tgtNow === `rgb(${r}, ${g}, ${b})` && dbg.tgt !== tgtNow, 'debug target swatch follows the picker', [tgtNow, r, g, b]);
-    ok(/Score \d+\.\d%/.test(dbg.stats), 'debug shows the score', dbg.stats);
+    ok(/score \d+\.\d%/i.test(dbg.stats), 'debug shows the score', dbg.stats);
     const ms = +dbg.stats.match(/Full solve in (\d+) ms/)[1];
     console.log('  full solve in browser:', ms, 'ms');
     ok(ms < 150, 'a full solve is comfortably interactive', ms);

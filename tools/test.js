@@ -183,6 +183,78 @@ section('lattice + solver');
   ok(ex.dE < 1e-9, 'an exact seed is returned', ex.dE);
 }
 
+section('two answers: simple (at most 3 primaries) and absolute best');
+{
+  const prim = (w) => S.primariesUsed(MX, w);
+  const sumOk = (w) => w.length === 8 && w.every((v) => Number.isInteger(v) && v >= 0) && w.reduce((a, b) => a + b, 0) === 100;
+  const rng = seeded(2024);
+  // recipe with exactly `k` distinct primaries plus some white / black
+  const recipe = (k) => {
+    const w = [0, 0, 0, 0, 0, 0, 0, 0], pool = [0, 1, 2, 3, 4, 5];
+    for (let j = 0; j < k; j++) w[pool.splice(Math.floor(rng() * pool.length), 1)[0]] = 8 + Math.floor(rng() * 30);
+    w[6] = Math.floor(rng() * 25); w[7] = rng() < 0.5 ? Math.floor(rng() * 12) : 0;
+    const tot = w.reduce((a, b) => a + b, 0), out = w.map((v) => Math.floor((v * 100) / tot));
+    out[w.indexOf(Math.max(...w))] += 100 - out.reduce((a, b) => a + b, 0);
+    return out;
+  };
+  // 1. targets that three primaries (or fewer) can make exactly: the simple answer finds them, and is then the best answer too
+  let worst = 0, sum = 0, mergedCount = 0, N = 30;
+  for (let i = 0; i < N; i++) {
+    const w = recipe(1 + (i % 3)), lab = M.mixDisplay(MX, w).lab, a = S.solveAnswers(MX, lab);
+    ok(prim(a.simple.w) <= 3 && sumOk(a.simple.w), 'simple answer uses at most 3 primaries and is whole percents summing to 100', a.simple.w);
+    worst = Math.max(worst, a.simple.dE); sum += a.simple.dE; if (a.same) mergedCount++;
+  }
+  ok(worst < 0.012 && sum / N < 0.003, 'a target made from <= 3 primaries is recovered by the simple answer (worst ' + worst.toFixed(5) + ', mean ' + (sum / N).toFixed(5) + ')');
+  // (the searches are heuristics: now and then the simple one stops in a local minimum a hair short of 0 and the seeded absolute best
+  // does marginally better; then there are two nearly identical rows)
+  ok(mergedCount >= 26, 'and then it is also the absolute best: one answer, not two (' + mergedCount + '/' + N + ' merged)', mergedCount);
+  // 2. exact 2-primary recipes: the simple answer really is a 2-primary one (no spurious sliver of a third, ties go to fewer paints)
+  let twoOk = 0;
+  for (let i = 0; i < 20; i++) { const w = recipe(2), a = S.solveSimple(MX, M.mixDisplay(MX, w).lab); if (a.primaries === 2) twoOk++; }
+  ok(twoOk >= 18, 'an exact two-primary recipe is answered with two primaries (' + twoOk + '/20)', twoOk);
+  // 3. targets that need 4-5 primaries: two different answers, the simple one limited, the absolute best never worse
+  let differ = 0, better = 0;
+  for (let i = 0; i < 30; i++) {
+    const w = recipe(4 + (i % 2)), lab = M.mixDisplay(MX, w).lab, a = S.solveAnswers(MX, lab);
+    ok(prim(a.simple.w) <= 3 && a.best.dE <= a.simple.dE + 1e-12 && sumOk(a.best.w), 'absolute best is never worse than the simple answer, which stays within 3 primaries');
+    if (!a.same) { differ++; if (a.best.dE < a.simple.dE - 1e-9 && a.best !== a.simple) better++; }
+    else ok(a.best === a.simple, 'when they are equally good it is one and the same answer');
+  }
+  // (five paints - 3 primaries + white + black - already reach most colours exactly, so many 4-5 primary targets still get one answer)
+  ok(differ >= 8 && better === differ, 'for 4-5 primary targets a good share get two distinct answers, the second strictly better (' + differ + '/30 differ)', [differ, better]);
+  // 4. exhaustive check: nothing on the 5% lattice with <= 3 primaries beats the simple answer
+  for (const rgb of [[60, 160, 80], [150, 70, 60], [90, 110, 130]]) {
+    const tgt = C.rgbToOklab(rgb); let bf = Infinity;
+    S.forEachLattice(5, 8, (w) => { if (prim(w) <= 3) { const d = S.evalDE(MX, w, tgt); if (d < bf) bf = d; } });
+    const a = S.solveSimple(MX, tgt);
+    ok(a.dE <= bf + 1e-9, 'simple answer is not beaten by a brute-force search of the 5% lattice (rgb ' + rgb + ')', a.dE.toFixed(5) + ' vs ' + bf.toFixed(5));
+  }
+  // 5. the limit is a parameter
+  const colourful = C.rgbToOklab([200, 80, 60]);
+  ok(prim(S.solveSimple(MX, colourful, { maxPrimaries: 1 }).w) <= 1, 'maxPrimaries 1 uses at most one primary');
+  const greyMix = [0, 0, 0, 0, 0, 0, 40, 60], none = S.solveSimple(MX, M.mixDisplay(MX, greyMix).lab, { maxPrimaries: 0 });
+  ok(none.primaries === 0 && none.w[6] + none.w[7] === 100 && none.dE < 0.004, 'maxPrimaries 0 uses white and black only (and recovers a white+black mix)', none);
+  ok(S.solveSimple(MX, C.rgbToOklab([120, 120, 120]), { maxPrimaries: 0 }).primaries === 0, 'maxPrimaries 0 never uses a primary, even for a target that white and black cannot match exactly (ivory black is warm)');
+  ok(S.solveSimple(MX, colourful, { maxPrimaries: 6 }).dE <= S.solve(MX, colourful).dE + 1e-9, 'with the limit lifted (6) the simple answer is as good as the unrestricted search');
+  // 6. seeds (the player's own mixes)
+  const four = [10, 10, 15, 15, 0, 0, 30, 20], tgt4 = M.mixDisplay(MX, four).lab;       // 4 primaries
+  const withFour = S.solveAnswers(MX, tgt4, { seeds: [four] });
+  ok(prim(withFour.simple.w) <= 3, 'a 4-primary attempt is not allowed to seed the simple answer');
+  ok(withFour.best.dE <= S.evalDE(MX, four, tgt4) + 1e-12 && withFour.best.dE < 1e-6, 'but it does seed the absolute best, which is then never worse than it', withFour.best.dE);
+  const two = [0, 0, 30, 0, 0, 40, 30, 0], tgt2 = C.rgbToOklab([100, 130, 120]);          // a 2-primary attempt
+  ok(S.solveSimple(MX, tgt2, { seeds: [two] }).dE <= S.evalDE(MX, two, tgt2) + 1e-12, 'a simple-enough attempt does seed the simple answer, which is then never worse than it');
+  // 7. live-preview ("fast") mode is a close draft of the exhaustive one
+  const sample = Array.from({ length: 30 }, () => C.rgbToOklab([Math.floor(rng() * 256), Math.floor(rng() * 256), Math.floor(rng() * 256)]));
+  let maxEx = 0, sumEx = 0;
+  sample.forEach((l) => { const ex = S.solveSimple(MX, l), fa = S.solveSimple(MX, l, { fast: true }); const d = Math.max(0, fa.dE - ex.dE); maxEx = Math.max(maxEx, d); sumEx += d; ok(prim(fa.w) <= 3, 'fast mode also respects the limit'); });
+  ok(sumEx / sample.length < 6e-4 && maxEx < 8e-3, 'fast mode is close to exhaustive (mean excess ' + (sumEx / sample.length).toExponential(1) + ', max ' + maxEx.toExponential(1) + ' Oklab distance)');
+  // 8. cost
+  const t0 = process.hrtime.bigint(); S.solveAnswers(MX, sample[0]); const tFull = Number(process.hrtime.bigint() - t0) / 1e6;
+  const t1 = process.hrtime.bigint(); S.solveAnswers(MX, sample[1], { fast: true }); const tFast = Number(process.hrtime.bigint() - t1) / 1e6;
+  console.log('  solveAnswers in Node: full ' + tFull.toFixed(0) + ' ms, fast ' + tFast.toFixed(0) + ' ms');
+  ok(tFull < 1500 && tFast < 400, 'both answers are computed in a reasonable time (full ' + tFull.toFixed(0) + ' ms, fast ' + tFast.toFixed(0) + ' ms in Node)');
+}
+
 section('reachability thresholds');
 {
   const dE = (rgb) => S.solve(MX, C.rgbToOklab(rgb)).dE;

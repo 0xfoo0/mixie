@@ -114,15 +114,18 @@
   var presets = [];
   (function loadPresets() {
     var list = PM.PRESETS;
-    if (list === undefined) { presetRow.hidden = true; return; } // no presets.js
-    if (!Array.isArray(list)) { console.warn('presets.js: PM.PRESETS must be a list [ { name, hex }, ... ]; ignoring it'); presetRow.hidden = true; return; }
+    // The row starts hidden (index.html) and is only shown once there is something to choose from, so a missing or broken
+    // presets.js never makes it flash up and vanish again.
+    if (list === undefined) return; // no presets.js
+    if (!Array.isArray(list)) { console.warn('presets.js: PM.PRESETS must be a list [ { name, hex }, ... ]; ignoring it'); return; }
     list.forEach(function (e, i) {
       var rgb = e && typeof e.hex === 'string' ? C.hexToRgb(e.hex) : null;
       if (!rgb) { console.warn('presets.js: entry ' + (i + 1) + ' skipped, it needs a hex colour such as "#C82613"'); return; }
       var hex = C.rgbToHex(rgb), name = e.name === undefined || e.name === null ? '' : String(e.name).trim();
       presets.push({ name: name || hex, hex: hex, rgb: rgb });
     });
-    if (!presets.length) { presetRow.hidden = true; return; }
+    if (!presets.length) return;
+    presetRow.hidden = false;
     presets.forEach(function (p, i) {
       var o = document.createElement('option');
       o.value = String(i); o.textContent = p.name; o.title = p.hex;
