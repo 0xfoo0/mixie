@@ -675,6 +675,90 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await page.click('#answerBtn');
   }
 
+  section('live-mix marker on the picker');
+  {
+    const ghost = () => page.evaluate(() => {
+      const g = (id) => { const e = document.getElementById(id), cs = getComputedStyle(e), b = e.getBoundingClientRect(); return { hidden: e.hidden, shown: b.width > 0 && b.height > 0, left: parseFloat(e.style.left), top: parseFloat(e.style.top), bg: cs.backgroundColor, pe: cs.pointerEvents, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; };
+      return { sv: g('svGhost'), hue: g('hueGhost') };
+    });
+    const cursor = () => page.evaluate(() => ({ sv: [document.getElementById('svHandle').style.left, document.getElementById('svHandle').style.top], hue: document.getElementById('hueHandle').style.top,
+      rgb: PM.picker.getRgb().join(), hex: document.getElementById('fHex').value, fields: ['fR', 'fG', 'fB', 'fH', 'fS', 'fV'].map((i) => document.getElementById(i).value).join() }));
+    // where the marker should be for a given slider setting (normal mode: the preview scales the sliders up to 100 with the app's own rounding)
+    const expectFor = (w) => page.evaluate((w) => { const r = PM.mix.mixDisplay(PM.paletteMixer, PM.game.normalized(w)).rgb.map(Math.round); const hsb = PM.color.rgbToHsb(r); return { s: hsb[1], top: 100 - hsb[2], h: hsb[0] / 360 * 100, rgb: `rgb(${r[0]}, ${r[1]}, ${r[2]})`, spread: Math.max(...r) - Math.min(...r) }; }, w);
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+    await typeInto('#fHex', '#6FB84A');
+    await page.click('#startBtn'); await waitQuiz();
+    ok((await ghost()).sv.hidden && (await ghost()).hue.hidden, 'no marker while the live preview is off');
+    await page.click('#livePreview');
+    ok((await ghost()).sv.hidden && (await ghost()).hue.hidden, 'live preview on but nothing mixed yet: no marker');
+
+    // lemon 30 + cerulean 20 (previewed as 60 + 40)
+    const cur0 = await cursor();
+    await build({ [LEMON]: 30, [CERULEAN]: 20 });
+    let g = await ghost(), e = await expectFor([0, 0, 0, 60, 0, 40, 0, 0]);
+    const swatch = await page.$eval('#previewSwatch', (x) => getComputedStyle(x).backgroundColor);
+    ok(g.sv.shown && g.hue.shown && !g.sv.hidden, 'a marker appears in the square and on the hue strip', g);
+    ok(near(g.sv.left, e.s, 0.05) && near(g.sv.top, e.top, 0.05), `in the square it sits at the mix's saturation/brightness (${e.s.toFixed(1)}, ${(100 - e.top).toFixed(1)})`, [g.sv, e]);
+    ok(near(g.hue.top, e.h, 0.05), `on the strip it sits at the mix's hue (${(e.h * 3.6).toFixed(0)} deg)`, [g.hue.top, e.h]);
+    ok(g.sv.bg === swatch && g.hue.bg === swatch && swatch === e.rgb, 'and both markers are filled with the preview swatch\'s colour', [g.sv.bg, g.hue.bg, swatch]);
+    ok(JSON.stringify(await cursor()) === JSON.stringify(cur0), 'the real cursor, the strip handle and all the fields did not move', [await cursor(), cur0]);
+    ok(g.sv.pe === 'none' && g.hue.pe === 'none', 'the markers never catch the mouse');
+
+    // it follows the mix
+    await setSlider(CERULEAN, 60); await setSlider(LEMON, 10); await setSlider(CADYEL, 15);
+    g = await ghost(); e = await expectFor([0, 0, 15, 10, 0, 60, 0, 0]);
+    ok(near(g.sv.left, e.s, 0.05) && near(g.sv.top, e.top, 0.05) && near(g.hue.top, e.h, 0.05), 'it moves as the sliders move (a three-paint mix)', [g, e]);
+    ok(JSON.stringify(await cursor()) === JSON.stringify(cur0), 'and the real cursor still has not moved');
+    const before = g;
+    await setSlider(CERULEAN, 10);
+    ok((await ghost()).sv.left !== before.sv.left || (await ghost()).sv.top !== before.sv.top, 'every slider change updates it');
+
+    // the pointer goes straight through the marker to the square beneath
+    g = await ghost();
+    await page.mouse.click(g.sv.cx, g.sv.cy);
+    const cur1 = await cursor();
+    ok(cur1.rgb !== cur0.rgb && (await ghost()).sv.shown, 'clicking right on the marker still picks that point of the square', [cur0.rgb, cur1.rgb]);
+
+    // near-greys have no hue, so no hue marker (the square marker stays)
+    await clearMix(); await setSlider(WHITE, 40);
+    g = await ghost(); e = await expectFor([0, 0, 0, 0, 0, 0, 100, 0]);
+    ok(g.sv.shown && e.spread < 3 && !g.hue.shown, 'a white-ish mix has a marker in the square but none on the hue strip', [g, e.spread]);
+    await clearMix();
+    ok((await ghost()).sv.hidden && (await ghost()).hue.hidden, 'zeroing every slider removes the markers');
+    await build({ [LEMON]: 30, [CERULEAN]: 20 });
+    ok((await ghost()).sv.shown, '(markers back)');
+
+    // submitting keeps the sliders, so it keeps the marker too
+    await page.click('#submitNormBtn');
+    ok((await ghost()).sv.shown, 'submitting leaves the marker where the (unchanged) sliders put it');
+
+    // switching things off and on
+    await page.click('#livePreview');
+    ok((await ghost()).sv.hidden && (await ghost()).hue.hidden, 'unticking Live preview hides both markers');
+    await page.click('#livePreview');
+    ok((await ghost()).sv.shown, 'ticking it again brings them back');
+    await page.click('#debugBtn');
+    ok((await ghost()).sv.hidden && (await ghost()).hue.hidden, 'debug mode shows no markers (the picker is for picking there)');
+    await page.click('#debugBtn');
+    ok((await ghost()).sv.shown, 'and leaving debug mode restores them');
+
+    // the temporary preview after "Show answer" is marked too, even with the checkbox off
+    await page.click('#livePreview');
+    ok((await ghost()).sv.hidden, '(checkbox off again: no marker)');
+    await page.click('#answerBtn');
+    const answerSwatch = await page.$eval('#previewSwatch', (x) => getComputedStyle(x).backgroundColor);
+    g = await ghost();
+    ok(g.sv.shown && g.sv.bg === answerSwatch, 'after Show answer the temporary preview is marked as well, in the answer colour', [g.sv, answerSwatch]);
+    await setSlider(LEMON, 5);
+    ok((await ghost()).sv.bg === await page.$eval('#previewSwatch', (x) => getComputedStyle(x).backgroundColor), 'and it follows the experiments with the sliders');
+    // a new round: nothing mixed, nothing marked
+    await page.click('#startBtn'); await waitQuiz();
+    ok((await ghost()).sv.hidden && (await ghost()).hue.hidden, 'a new round starts without markers');
+    await page.click('#answerBtn');
+    await shot('20-live-mix-marker');
+  }
+
   section('submit mix (normalized)');
   {
     await typeInto('#fHex', '#3CA050');

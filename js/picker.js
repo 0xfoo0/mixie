@@ -9,7 +9,7 @@
   var sv = $('sv'), svHandle = $('svHandle'), hue = $('hue'), hueHandle = $('hueHandle'), swatch = $('pickedSwatch');
   var fields = { r: $('fR'), g: $('fG'), b: $('fB'), h: $('fH'), s: $('fS'), v: $('fV'), hex: $('fHex') };
 
-  var presetRow = $('presetRow'), presetSel = $('preset');
+  var presetRow = $('presetRow'), presetSel = $('preset'), svGhost = $('svGhost'), hueGhost = $('hueGhost');
 
   var st = { h: 24, s: 70, v: 90 }; // source of truth (floats): hue 0-360, sat/brightness 0-100
   var listeners = [];
@@ -145,8 +145,21 @@
     setFromRgb(presets[+presetSel.value].rgb.slice()); // exactly as if that colour had been picked by hand
   });
 
+  // The "live mix" marker. Shows where a colour (the user's current mix) sits in the square (saturation, brightness) and on the strip
+  // (hue) with a marker of its own, WITHOUT touching the real cursor, the fields, or anything the picker reports. rgb = [r, g, b]
+  // 0-255, or null to hide it. The hue marker is hidden for near-greys, where hue is undefined and would jump about.
+  function setGhost(rgb) {
+    if (!rgb) { svGhost.hidden = hueGhost.hidden = true; return; }
+    var hsb = C.rgbToHsb(rgb), hex = C.rgbToHex(rgb);
+    svGhost.hidden = false;
+    svGhost.style.left = hsb[1] + '%'; svGhost.style.top = 100 - hsb[2] + '%'; svGhost.style.background = hex;
+    hueGhost.hidden = Math.max(rgb[0], rgb[1], rgb[2]) - Math.min(rgb[0], rgb[1], rgb[2]) < 3;
+    hueGhost.style.top = (hsb[0] / 360) * 100 + '%'; hueGhost.style.background = hex;
+  }
+
   PM.picker = {
     getRgb: rgb8,
+    setGhost: setGhost,
     setRgb: function (rgb) { setFromRgb(rgb.map(Math.round)); },
     onInput: function (fn) { listeners.push(fn); },
   };

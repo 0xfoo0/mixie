@@ -179,14 +179,20 @@
   // with white instead. Nothing is shown while every slider is at 0.
   // After the answer has been shown the preview is on whatever the checkbox says (it is how you see what your
   // experiments with the sliders give), until the next round starts.
+  // The same preview colour is also marked on the picker (a diamond in the square and on the hue strip), so you can see where your
+  // mix is relative to the target in the space you pick in. It shows exactly when the preview swatch shows a colour, and never moves
+  // the real cursor. Not in debug mode, where the picker is for picking, not for comparing.
   function updatePreview() {
     var ticked = dom.livePreview.checked, on = ticked || !!(state.round && state.round.revealed);
     dom.previewCol.hidden = !on;
-    if (!on) return;
+    if (!on) { P.setGhost(null); return; }
     dom.previewCaption.textContent = ticked ? 'Preview' : 'Preview (temporary)';
     var m = state.mix, empty = !m || m.total() === 0;
     dom.previewSwatch.classList.toggle('empty', empty);
-    dom.previewSwatch.style.background = empty ? '' : M.mixDisplay(MIXER, submissionWeights()).hex;
+    if (empty) { dom.previewSwatch.style.background = ''; P.setGhost(null); return; }
+    var res = M.mixDisplay(MIXER, submissionWeights());
+    dom.previewSwatch.style.background = res.hex;
+    P.setGhost(state.debug ? null : res.rgb.map(Math.round));
   }
   function onMixChange() { updateBudget(); updateSubmit(); updatePreview(); }
 
@@ -354,6 +360,7 @@
     document.body.classList.toggle('debug', on);
     dom.debugBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     updatePanes();
+    updatePreview(); // (hides or restores the live-mix marker on the picker)
     if (on) scheduleDebug();
   }
 
