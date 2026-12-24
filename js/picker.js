@@ -9,6 +9,8 @@
   var sv = $('sv'), svHandle = $('svHandle'), hue = $('hue'), hueHandle = $('hueHandle'), swatch = $('pickedSwatch');
   var fields = { r: $('fR'), g: $('fG'), b: $('fB'), h: $('fH'), s: $('fS'), v: $('fV'), hex: $('fHex') };
 
+  var presetRow = $('presetRow'), presetSel = $('preset');
+
   var st = { h: 24, s: 70, v: 90 }; // source of truth (floats): hue 0-360, sat/brightness 0-100
   var listeners = [];
 
@@ -25,6 +27,7 @@
       r: rgb[0], g: rgb[1], b: rgb[2], h: Math.round(st.h) % 361, s: Math.round(st.s), v: Math.round(st.v), hex: C.rgbToHex(rgb),
     };
     for (var k in fields) if (k !== except) fields[k].value = vals[k];
+    syncPreset(rgb);
   }
 
   function emit() {
@@ -104,6 +107,39 @@
   Object.keys(fields).forEach(function (k) { // normalise whatever was typed when leaving the field
     fields[k].addEventListener('blur', function () { render(); });
     fields[k].addEventListener('keydown', function (e) { if (e.key === 'Enter') render(); });
+  });
+
+  // ---- presets (the list lives in presets.js, which the user edits) ----
+  // The dropdown shows a preset exactly while the picker is on that colour, and "(none)" otherwise.
+  var presets = [];
+  (function loadPresets() {
+    var list = PM.PRESETS;
+    if (list === undefined) { presetRow.hidden = true; return; } // no presets.js
+    if (!Array.isArray(list)) { console.warn('presets.js: PM.PRESETS must be a list [ { name, hex }, ... ]; ignoring it'); presetRow.hidden = true; return; }
+    list.forEach(function (e, i) {
+      var rgb = e && typeof e.hex === 'string' ? C.hexToRgb(e.hex) : null;
+      if (!rgb) { console.warn('presets.js: entry ' + (i + 1) + ' skipped, it needs a hex colour such as "#C82613"'); return; }
+      var hex = C.rgbToHex(rgb), name = e.name === undefined || e.name === null ? '' : String(e.name).trim();
+      presets.push({ name: name || hex, hex: hex, rgb: rgb });
+    });
+    if (!presets.length) { presetRow.hidden = true; return; }
+    presets.forEach(function (p, i) {
+      var o = document.createElement('option');
+      o.value = String(i); o.textContent = p.name; o.title = p.hex;
+      presetSel.appendChild(o);
+    });
+  })();
+  function same(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }
+  function syncPreset(rgb) {
+    var cur = presetSel.value === '' ? null : presets[+presetSel.value];
+    if (cur && same(cur.rgb, rgb)) return; // already on it (matters when two presets share a colour)
+    var hit = -1;
+    presets.forEach(function (p, i) { if (hit < 0 && same(p.rgb, rgb)) hit = i; });
+    presetSel.value = hit < 0 ? '' : String(hit);
+  }
+  presetSel.addEventListener('change', function () {
+    if (presetSel.value === '') return; // "(none)" leaves the colour where it is
+    setFromRgb(presets[+presetSel.value].rgb.slice()); // exactly as if that colour had been picked by hand
   });
 
   PM.picker = {

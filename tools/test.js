@@ -10,6 +10,7 @@ vm.createContext(sandbox);
 for (const f of ['paints', 'spectra', 'color', 'mix', 'solver']) {
   vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), sandbox, { filename: f + '.js' });
 }
+vm.runInContext(fs.readFileSync(path.join(root, 'presets.js'), 'utf8'), sandbox, { filename: 'presets.js' });
 const PM = sandbox.window.PM;
 const C = PM.color, M = PM.mix, S = PM.solver, MX = PM.paletteMixer;
 // Oklab -> [L, chroma, hue in degrees]; only the tests need this
@@ -38,6 +39,14 @@ section('palette');
   ok(PM.PAINTS.every((p) => PM.SPECTRA.KS[p.id] && PM.SPECTRA.KS[p.id].length === 38), 'every paint has a 38-band spectrum (run tools/build-spectra.js if not)');
   ok(PM.PAINTS.every((p) => p.scatter > 0 && /^#[0-9A-F]{6}$/i.test(p.hex) && p.confidence), 'every paint has hex, scatter and a provenance tag');
   ok(Object.keys(PM.SPECTRA.KS).length === 8, 'spectra.js holds only the palette (no stale paints)', Object.keys(PM.SPECTRA.KS));
+}
+
+section('presets.js (the shipped starter config)');
+{
+  const list = PM.PRESETS;
+  ok(Array.isArray(list) && list.length > 0, 'PM.PRESETS is a non-empty list');
+  ok(list.every((e) => e && typeof e.name === 'string' && e.name.trim() !== '' && typeof e.hex === 'string' && PM.color.hexToRgb(e.hex) !== null), 'every entry has a name and a valid hex colour', list.filter((e) => !(e && e.name && PM.color.hexToRgb(e.hex))));
+  ok(new Set(list.map((e) => e.name)).size === list.length, 'preset names are unique');
 }
 
 section('color round-trips');

@@ -125,6 +125,123 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(!(await visible('#quiz')), 'picking colours never starts a round by itself');
   }
 
+  section('presets dropdown');
+  {
+    const fs2 = require('fs'), os = require('os');
+    const optionTexts = () => page.$$eval('#preset option', (e) => e.map((o) => o.textContent));
+    const presetFile = fs2.readFileSync(path.join(root, 'presets.js'), 'utf8');
+    const shipped = new Function('window', presetFile + '; return window.PM.PRESETS;')({ PM: undefined, }) ;
+    ok(await visible('#presetRow'), 'the Preset row is shown');
+    const texts = await optionTexts();
+    ok(texts[0] === '(none)' && texts.length === 1 + shipped.length && texts.slice(1).join('|') === shipped.map((p) => p.name).join('|'), '"(none)" first, then the presets from presets.js in file order', texts);
+    ok((await val('#preset')) === '', '"(none)" is selected at first');
+    ok((await text('#quiz').catch(() => '')) === '' || !(await visible('#quiz')), 'nothing has started');
+
+    // every preset: the picker ends up exactly on that colour, in every field and handle
+    let allOk = true; const problems = [];
+    for (let i = 0; i < shipped.length; i++) {
+      await page.select('#preset', String(i));
+      const want = shipped[i].hex.toUpperCase(), rgb = [1, 3, 5].map((k) => parseInt(want.slice(k, k + 2), 16));
+      const got = { hex: (await val('#fHex')).toUpperCase(), rgb: await rgbFields(), swatch: await page.$eval('#pickedSwatch', (e) => getComputedStyle(e).backgroundColor), picker: await page.evaluate(() => PM.picker.getRgb()) };
+      const hsb = await page.evaluate((rgb) => PM.color.rgbToHsb(rgb).map(Math.round), rgb);
+      const fieldsHsb = [+(await val('#fH')), +(await val('#fS')), +(await val('#fV'))];
+      const hs = await page.evaluate(() => ({ sv: [document.getElementById('svHandle').style.left, document.getElementById('svHandle').style.top], hue: document.getElementById('hueHandle').style.top }));
+      const exact = got.hex === want && got.rgb.join() === rgb.join() && got.swatch === `rgb(${rgb.join(', ')})` && got.picker.join() === rgb.join() &&
+        fieldsHsb.join() === hsb.join() && Math.abs(parseFloat(hs.sv[0]) - hsb[1]) < 0.6 && Math.abs(parseFloat(hs.sv[1]) - (100 - hsb[2])) < 0.6;
+      if (!exact) { allOk = false; problems.push([shipped[i].name, got, hsb, fieldsHsb, hs]); }
+    }
+    ok(allOk, 'choosing each preset puts the picker exactly on its colour (hex, R/G/B, H/S/B, swatch, square handle)', problems[0]);
+    ok(!(await visible('#quiz')), 'choosing a preset does not start a round');
+
+    // the dropdown follows the picker
+    await page.select('#preset', '4'); // Ultramarine
+    ok((await val('#preset')) === '4', 'selected: Ultramarine');
+    await dragOn('#sv', 0.5, 0.5, 0.6, 0.4);
+    ok((await val('#preset')) === '', 'moving the picker away puts the dropdown back to "(none)"');
+    await typeInto('#fHex', shipped[3].hex.toLowerCase());
+    ok((await val('#preset')) === '3', 'typing a hex that equals a preset (lower case) selects that preset', await val('#preset'));
+    await page.select('#preset', '');
+    ok((await val('#fHex')).toUpperCase() === shipped[3].hex.toUpperCase(), 'choosing "(none)" leaves the colour where it is');
+    await page.select('#preset', '1');
+    await typeInto('#fR', String((await rgbFields())[0] + 1));
+    ok((await val('#preset')) === '', 'nudging one channel by 1 is no longer the preset');
+
+    // hue/saturation memory: a grey-ish preset must not lose the hue handle (same rule as the picker itself)
+    await page.select('#preset', '0');
+    const hue0 = await val('#fH');
+    ok(+hue0 >= 0 && +hue0 <= 360, 'hue field stays a valid number after a preset', hue0);
+
+    // debug mode: a preset is solved at once, like any other pick
+    await page.click('#debugBtn');
+    await page.select('#preset', '5');
+    await page.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent) &&
+      getComputedStyle(document.getElementById('dbgTarget')).backgroundColor === 'rgb(10, 98, 150)', { timeout: 5000 });
+    ok(true, 'debug mode: choosing Cerulean Blue Hue shows its best mix immediately (target swatch is its colour)');
+    await page.click('#debugBtn');
+    // shuffle leaves the dropdown honest too
+    await page.click('#shuffleBtn');
+    await waitQuiz();
+    const shuffled = (await val('#fHex')).toUpperCase();
+    ok((await val('#preset')) === '' || shipped.some((p) => p.hex.toUpperCase() === shuffled), 'after a shuffle the dropdown shows "(none)" (or the preset it happens to equal)', [await val('#preset'), shuffled]);
+    await page.click('#answerBtn');
+
+    // ---- the config file is user-edited, so bad input must not break the page ----
+    const variant = async (label, presetsSource) => {
+      const dir = fs2.mkdtempSync(path.join(os.tmpdir(), 'colorfle-presets-'));
+      for (const f of ['index.html', 'style.css']) fs2.copyFileSync(path.join(root, f), path.join(dir, f));
+      fs2.cpSync(path.join(root, 'js'), path.join(dir, 'js'), { recursive: true });
+      if (presetsSource !== null) fs2.writeFileSync(path.join(dir, 'presets.js'), presetsSource);
+      const p2 = await browser.newPage();
+      const warns = [], errs = [];
+      p2.on('console', (m) => { if (m.type() === 'warn' || m.type() === 'warning') warns.push(m.text()); if (m.type() === 'error') errs.push(m.text()); });
+      p2.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+      await p2.goto('file://' + path.join(dir, 'index.html'));
+      const r = {
+        label, warns, errs,
+        rowShown: await p2.$eval('#presetRow', (e) => !e.hidden),
+        options: await p2.$$eval('#preset option', (e) => e.map((o) => o.textContent)),
+        pickerWorks: await (async () => { await p2.focus('#fHex'); await p2.$eval('#fHex', (e) => e.select()); await p2.keyboard.type('#123456'); return (await p2.evaluate(() => PM.picker.getRgb())).join() === '18,52,86'; })(),
+        select: async (v) => { await p2.select('#preset', v); return { hex: await p2.$eval('#fHex', (e) => e.value.toUpperCase()), sel: await p2.$eval('#preset', (e) => e.value) }; },
+      };
+      return { r, close: async () => { await p2.close(); fs2.rmSync(dir, { recursive: true, force: true }); } };
+    };
+    {
+      const v = await variant('mixed', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS=[{name:'Good',hex:'#112233'},{name:'NoHex'},{name:'BadHex',hex:'#12'},{hex:'#abc'},null,{name:'  Short  ',hex:'FA0'},{name:'Num',hex:123},{name:5,hex:'#000000'}];})();");
+      ok(v.r.rowShown && v.r.options.join('|') === '(none)|Good|#AABBCC|Short|5', 'bad entries are skipped, nameless ones show their hex, names are trimmed, # is optional', v.r.options);
+      ok(v.r.warns.filter((w) => /presets\.js: entry \d+ skipped/.test(w)).length === 4, 'each skipped entry is reported in the console with its position', v.r.warns);
+      ok(v.r.errs.length === 0 && v.r.pickerWorks, 'the page and the picker still work', v.r.errs);
+      const sel = await v.r.select('2'); // option values count from 0 after "(none)": Good=0, #AABBCC=1, Short=2
+      ok(sel.hex === '#FFAA00', 'the shorthand "FA0" works as #FFAA00', sel);
+      await v.close();
+    }
+    {
+      const v = await variant('empty', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS=[];})();");
+      ok(!v.r.rowShown && v.r.pickerWorks && v.r.errs.length === 0, 'an empty list hides the dropdown', v.r);
+      await v.close();
+    }
+    {
+      const v = await variant('missing', null);
+      ok(!v.r.rowShown && v.r.pickerWorks, 'a missing presets.js hides the dropdown and nothing else breaks');
+      await v.close();
+    }
+    {
+      const v = await variant('wrong type', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS='red';})();");
+      ok(!v.r.rowShown && v.r.pickerWorks && v.r.warns.some((w) => /must be a list/.test(w)), 'a non-list is ignored with a warning', v.r.warns);
+      await v.close();
+    }
+    {
+      const v = await variant('syntax error', "(function(){ PM.PRESETS = [ {name:'x', hex:'#fff'} ; })();");
+      ok(!v.r.rowShown && v.r.pickerWorks, 'a syntax error in presets.js hides the dropdown but the app still works');
+      await v.close();
+    }
+    {
+      const v = await variant('duplicates', "(function(){var PM=(window.PM=window.PM||{});PM.PRESETS=[{name:'First',hex:'#336699'},{name:'Second',hex:'#336699'}];})();");
+      const sel = await v.r.select('1');
+      ok(sel.sel === '1' && sel.hex === '#336699', 'two presets with the same colour: choosing the second keeps the second selected', sel);
+      await v.close();
+    }
+  }
+
   section('start + one slider per paint');
   await typeInto('#fHex', '#3CA050');
   await page.click('#startBtn');
