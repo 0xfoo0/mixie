@@ -1,93 +1,105 @@
+/* All sizes are in rem so the whole interface can be scaled by changing one number: the page's base font size.
+   - 1000px wide and up: 16px, i.e. the full-size two-column layout.
+   - about 740-1000px: the base size follows the window width (1.6vw), so both columns shrink together, uniformly.
+   - below 740px: back to 16px, and the layout becomes one column shown as two pages (see the end of this file).
+   Borders and focus rings stay in px. (16 is a power of two, so rem values here are exact multiples: 0.4375rem = 7px.) */
+html { font-size: clamp(11.8px, 1.6vw, 16px); }
+
 :root {
   --border: #d0d0d0;
   --text: #222;
   --muted: #777;
   --accent: #2b6cb0;
+  --danger: #c0392b;
 }
-/* Photoshop-style transparency checkerboard: white and #ccc squares (4px on the slider track, 8px on the preview swatch). Used for "nothing here": the part
-   of a slider's track you cannot reach, and the empty live-preview swatch. */
+/* Photoshop-style transparency checkerboard: white and #ccc squares (4px on the slider track, 8px on the preview swatch at full
+   size). Used for "nothing here": the part of a slider's track you cannot reach, and the empty live-preview swatch. */
 :root { --check-a: #cccccc; --check-b: #ffffff; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #fff; color: var(--text); }
-body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { font: 0.875rem/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 [hidden] { display: none !important; }
 
-.app { display: flex; gap: 40px; align-items: flex-start; max-width: 1100px; margin: 0 auto; padding: 24px; }
-.left { flex: 0 0 330px; }
+.app { display: flex; gap: 2.5rem; align-items: flex-start; max-width: 68.75rem; margin: 0 auto; padding: 1.5rem; }
+.left { flex: 0 0 20.625rem; }
 .right { flex: 1 1 auto; min-width: 0; }
-h1 { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
+h1 { font-size: 1rem; font-weight: 600; margin: 0 0 0.875rem; }
 
 /* ---------- picker ---------- */
-.picker { display: flex; gap: 14px; }
+.picker { display: flex; gap: 0.875rem; }
 .sv {
-  position: relative; width: 256px; height: 256px; cursor: crosshair; touch-action: none; user-select: none;
+  position: relative; width: 16rem; height: 16rem; cursor: crosshair; touch-action: none; user-select: none;
   border: 1px solid var(--border);
   background-color: #f00; /* hue colour set from JS */
   background-image: linear-gradient(to top, #000, rgba(0, 0, 0, 0)), linear-gradient(to right, #fff, rgba(255, 255, 255, 0));
 }
 .sv-handle {
-  position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  position: absolute; width: 0.875rem; height: 0.875rem; margin: -0.4375rem 0 0 -0.4375rem; border-radius: 50%;
   border: 2px solid #fff; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none;
 }
 .hue {
-  position: relative; width: 24px; height: 256px; cursor: ns-resize; touch-action: none; user-select: none;
+  position: relative; width: 1.5rem; height: 16rem; cursor: ns-resize; touch-action: none; user-select: none;
   border: 1px solid var(--border);
   background: linear-gradient(to bottom, #f00 0%, #ff0 16.667%, #0f0 33.333%, #0ff 50%, #00f 66.667%, #f0f 83.333%, #f00 100%);
 }
 .hue-handle {
-  position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff;
+  position: absolute; left: -0.1875rem; right: -0.1875rem; height: 0.375rem; margin-top: -0.1875rem; border: 2px solid #fff;
   box-shadow: 0 0 0 1px #000; pointer-events: none;
 }
 
-.preset-row { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; color: var(--muted); font-size: 12px; }
-.preset-row select { flex: 1; max-width: 250px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 3px; background: #fff; font: inherit; font-size: 13px; color: var(--text); }
-.fields { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
-.field-group { display: flex; gap: 10px; align-items: center; }
-.field-group label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
-.field-group input { width: 58px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 3px; font: inherit; color: var(--text); }
-.field-group .hex input { width: 90px; font-family: ui-monospace, Menlo, Consolas, monospace; }
-.picked-swatch { width: 48px; height: 28px; border: 1px solid var(--border); border-radius: 3px; margin-left: auto; }
+.preset-row { display: flex; align-items: center; gap: 0.5rem; margin: -0.25rem 0 0.75rem; color: var(--muted); font-size: 0.75rem; }
+.preset-row select { flex: 1; max-width: 15.625rem; padding: 0.25rem 0.375rem; border: 1px solid var(--border); border-radius: 0.1875rem; background: #fff; font: inherit; font-size: 0.8125rem; color: var(--text); }
+.fields { margin-top: 0.875rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.field-group { display: flex; gap: 0.625rem; align-items: center; }
+.field-group label { display: flex; align-items: center; gap: 0.25rem; color: var(--muted); font-size: 0.75rem; }
+.field-group input { width: 3.625rem; padding: 0.25rem 0.375rem; border: 1px solid var(--border); border-radius: 0.1875rem; font: inherit; color: var(--text); }
+.field-group .hex input { width: 5.625rem; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.picked-swatch { width: 3rem; height: 1.75rem; border: 1px solid var(--border); border-radius: 0.1875rem; margin-left: auto; }
 
-.buttons { display: flex; gap: 10px; margin-top: 16px; }
-.actions { display: flex; align-items: flex-end; gap: 18px; }
-.options { display: flex; flex-direction: column; gap: 4px; }
-.options .check { margin: 0; font-size: 13px; white-space: nowrap; }
+.buttons { display: flex; gap: 0.625rem; margin-top: 1rem; }
+.actions { display: flex; align-items: flex-end; gap: 1.125rem; }
+.options { display: flex; flex-direction: column; gap: 0.25rem; }
+.options .check { margin: 0; font-size: 0.8125rem; white-space: nowrap; }
+input[type="checkbox"] { width: 0.8125rem; height: 0.8125rem; }
 button {
-  font: inherit; padding: 7px 16px; border: 1px solid #999; border-radius: 4px; background: #f6f6f6; color: var(--text); cursor: pointer;
+  font: inherit; padding: 0.4375rem 1rem; border: 1px solid #999; border-radius: 0.25rem; background: #f6f6f6; color: var(--text); cursor: pointer;
 }
 button:hover:not(:disabled) { background: #ececec; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:hover:not(:disabled) { background: #245a94; }
+button.danger { background: var(--danger); border-color: #a93226; color: #fff; }
+button.danger:hover:not(:disabled) { background: #a93226; }
 button:disabled { opacity: 0.45; cursor: default; }
 button:focus-visible, input:focus-visible, input.slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.check { display: block; margin-top: 16px; cursor: pointer; }
-.debug-btn { margin-top: 28px; padding: 3px 10px; font-size: 12px; color: var(--muted); background: #fff; border-color: var(--border); }
+.check { display: block; margin-top: 1rem; cursor: pointer; }
+.debug-btn { margin-top: 1.75rem; padding: 0.1875rem 0.625rem; font-size: 0.75rem; color: var(--muted); background: #fff; border-color: var(--border); }
 .debug-btn[aria-pressed="true"] { background: #fff4d6; border-color: #d6a400; color: #6b5200; }
 body.debug #startBtn, body.debug .options { display: none; } /* no hurdles in debug mode: every pick is solved immediately */
+#restartBtn { display: none; } /* small screens only, while a round is on: see the end of this file */
 
 /* ---------- right: shared bits ---------- */
-.idle { color: var(--muted); padding: 40px 0; }
-.caption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.idle { color: var(--muted); padding: 2.5rem 0; }
+.caption { font-size: 0.75rem; color: var(--muted); margin-top: 0.25rem; }
 
-.quiz-head { display: flex; gap: 20px; align-items: flex-start; }
+.quiz-head { display: flex; gap: 1.25rem; align-items: flex-start; }
 .swatch-pair { display: flex; }
 .swatch-col + .swatch-col .target-swatch { margin-left: -1px; } /* touching, so the two colours can be compared directly */
-.target-swatch { width: 120px; height: 120px; border: 1px solid var(--border); }
-.target-swatch.preview.empty { background: repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 16px 16px; } /* 8px squares */
+.target-swatch { width: 7.5rem; height: 7.5rem; border: 1px solid var(--border); }
+.target-swatch.preview.empty { background: repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 1rem 1rem; } /* 8px squares at full size */
 .quiz-info { flex: 1; min-width: 0; }
-.notice { margin-top: 10px; padding: 8px 12px; background: #fff7e0; border: 1px solid #ecd48a; border-radius: 4px; font-size: 13px; }
+.notice { margin-top: 0.625rem; padding: 0.5rem 0.75rem; background: #fff7e0; border: 1px solid #ecd48a; border-radius: 0.25rem; font-size: 0.8125rem; }
 
 /* ---------- mixer: primaries + capped sliders ---------- */
-.mixer { margin-top: 18px; }
-.mixer-label { display: flex; align-items: baseline; gap: 10px; font-weight: 600; margin: 18px 0 6px; }
-.mixer-label .budget { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+.mixer { margin-top: 1.125rem; }
+.mixer-label { display: flex; align-items: baseline; gap: 0.625rem; font-weight: 600; margin: 1.125rem 0 0.375rem; }
+.mixer-label .budget { font-weight: 400; font-size: 0.75rem; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
 .mixer-label .budget.ready { color: #2a7a2a; font-weight: 600; }
-.mix-rows { display: flex; flex-direction: column; min-height: 44px; border-top: 1px solid var(--border); }
-.mix-row { display: grid; grid-template-columns: 230px 1fr 44px; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eee; }
-.mix-row .name { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.mix-row .name i { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.35); }
+.mix-rows { display: flex; flex-direction: column; min-height: 2.75rem; border-top: 1px solid var(--border); }
+.mix-row { display: grid; grid-template-columns: 14.375rem 1fr 2.75rem; align-items: center; gap: 0.75rem; padding: 0.4375rem 0; border-bottom: 1px solid #eee; }
+.mix-row .name { display: flex; align-items: center; gap: 0.4375rem; min-width: 0; }
+.mix-row .name i { flex: 0 0 auto; width: 1rem; height: 1rem; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.35); }
 .mix-row .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mix-row .temp { flex: 0 0 auto; color: var(--muted); font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; }
+.mix-row .temp { flex: 0 0 auto; color: var(--muted); font-size: 0.6875rem; padding: 0 0.375rem; border: 1px solid var(--border); border-radius: 0.5rem; }
 .mix-row .val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Each slider sits in a .slider-wrap that carries --v (the value) and --c (the cap) as 0..1 fractions.
@@ -97,30 +109,31 @@ body.debug #startBtn, body.debug .options { display: none; } /* no hurdles in de
      At full budget that is exactly the end of the track, so nothing shows the checkerboard; using the thumb's centre here would
      leave a thumb/2-wide sliver at the end of every track.
    Everything beyond --cx shows the checkerboard, and a dark bar (.cap-mark) sits on the boundary so it is easy to see. */
-.slider-wrap { --thumb: 18px; position: relative; height: 26px; min-width: 0; }
+.slider-wrap { --thumb: 1.125rem; position: relative; height: 1.625rem; min-width: 0; }
 .cap-mark {
-  position: absolute; top: 2px; bottom: 2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #222; pointer-events: none;
+  position: absolute; top: 0.125rem; bottom: 0.125rem; width: 0.1875rem; margin-left: -0.09375rem; border-radius: 0.125rem; background: #222; pointer-events: none;
   left: calc(var(--thumb) + (100% - var(--thumb)) * var(--c, 1));
 }
 .slider-wrap.no-mark .cap-mark { display: none; } /* nothing is limiting this slider (full budget), or it is locked */
 input.slider {
   --vx: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--v, 0));
   --cx: calc(var(--thumb) + (100% - var(--thumb)) * var(--c, 1));
-  -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; display: block;
+  -webkit-appearance: none; appearance: none; width: 100%; height: 1.625rem; margin: 0; background: transparent; cursor: pointer; display: block;
 }
 input.slider::-webkit-slider-runnable-track {
-  height: 10px; border-radius: 5px; border: 1px solid #aaa;
+  height: 0.625rem; border-radius: 0.3125rem; border: 1px solid #aaa;
   background:
     linear-gradient(to right, var(--paint) 0, var(--paint) var(--vx), #ececec var(--vx), #ececec var(--cx), transparent var(--cx)),
-    repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 8px 8px; /* 4px squares: the track is only 8px tall inside its border */
+    repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 0.5rem 0.5rem; /* 4px squares at full size: the track is only 8px tall inside its border */
 }
 input.slider::-moz-range-track {
-  height: 10px; border-radius: 5px; border: 1px solid #aaa;
+  height: 0.625rem; border-radius: 0.3125rem; border: 1px solid #aaa;
   background:
     linear-gradient(to right, var(--paint) 0, var(--paint) var(--vx), #ececec var(--vx), #ececec var(--cx), transparent var(--cx)),
-    repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 8px 8px; /* 4px squares: the track is only 8px tall inside its border */
+    repeating-conic-gradient(var(--check-a) 0 25%, var(--check-b) 0 50%) 0 0 / 0.5rem 0.5rem;
 }
-input.slider::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -5px; border-radius: 50%; background: #fff; border: 2px solid #333; }
+/* margin-top centres the thumb on the 0.625rem track (the 1px is the track's border) */
+input.slider::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc((0.625rem - var(--thumb)) / 2 - 1px); border-radius: 50%; background: #fff; border: 2px solid #333; }
 input.slider::-moz-range-thumb { width: calc(var(--thumb) - 4px); height: calc(var(--thumb) - 4px); border-radius: 50%; background: #fff; border: 2px solid #333; }
 input.slider:disabled { cursor: default; opacity: 0.5; }
 /* debug readout: frozen, but not greyed out as if something were wrong */
@@ -128,20 +141,88 @@ input.slider:disabled { cursor: default; opacity: 0.5; }
 .mix-rows.frozen .mix-row.unused .name, .mix-rows.frozen .mix-row.unused .val { opacity: 0.45; }
 
 /* ---------- history rows ---------- */
-.rows { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; align-items: center; gap: 14px; padding: 8px; border: 1px solid transparent; }
+.rows { margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.625rem; }
+.row { display: flex; align-items: center; gap: 0.875rem; padding: 0.5rem; border: 1px solid transparent; }
 .row.answer { border: 1px solid #000; } /* thin black square marks the computed best answer */
 .pair { display: flex; flex: 0 0 auto; border: 1px solid var(--border); }
-.pair .sw { width: 64px; height: 64px; }
-.row .score { flex: 0 0 64px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pair .sw { width: 4rem; height: 4rem; }
+.row .score { flex: 0 0 4rem; font-size: 1.125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .row .detail { flex: 1; min-width: 0; }
-.row .label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.mini { display: flex; height: 26px; border: 1px solid #999; }
-.mini .seg { display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; font-size: 11px; font-weight: 600; }
+.row .label { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.25rem; }
+.mini { display: flex; height: 1.625rem; border: 1px solid #999; }
+.mini .seg { display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; font-size: 0.6875rem; font-weight: 600; }
 .mini .seg + .seg { border-left: 1px solid rgba(0, 0, 0, 0.18); }
 
 /* ---------- debug pane ---------- */
-.debug-title { font-weight: 600; margin-bottom: 14px; }
-.debug-swatches { display: flex; gap: 12px; margin-bottom: 18px; }
-.dbg-swatch { width: 96px; height: 96px; border: 1px solid var(--border); }
-.debug-stats { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.debug-title { font-weight: 600; margin-bottom: 0.875rem; }
+.debug-swatches { display: flex; gap: 0.75rem; margin-bottom: 1.125rem; }
+.dbg-swatch { width: 6rem; height: 6rem; border: 1px solid var(--border); }
+.debug-stats { margin-top: 1rem; color: var(--muted); font-size: 0.75rem; line-height: 1.6; }
+
+/* ---------- touch screens: bigger things to hit ---------- */
+@media (pointer: coarse) {
+  .slider-wrap { --thumb: 1.75rem; height: 2.5rem; }
+  input.slider { height: 2.5rem; }
+  .cap-mark { top: 0.3rem; bottom: 0.3rem; }
+  button { min-height: 2.5rem; }
+  input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
+  .options .check { display: flex; align-items: center; gap: 0.4rem; }
+}
+
+/* ---------- small screens (below 740px): one column, shown as two pages ----------
+   There is no "which page" variable: page 2 (the practice) is showing exactly while a round exists (game.js puts the class
+   `practice` on <body>); otherwise page 1 (the picker) is. Debug mode shows the picker with the debug result under it.
+   The bar with the two option checkboxes (and, on page 2, the Restart button) is sticky at the top of both pages, and on
+   page 2 the target/preview swatches are sticky just below it, so they stay in view while you drag the sliders far below.
+   .left, .actions and .quiz-head become display: contents so their children can be reordered and stuck in the right ancestor
+   (a sticky element only sticks inside its parent, and those parents are short). Keep 740 in step with the clamp() at the top. */
+@media (max-width: 740px) {
+  html { font-size: 16px; }
+  :root { --bar-h: 4.25rem; --pad: 0.75rem; }
+  .app { flex-direction: column; align-items: stretch; gap: 0; padding: 0 var(--pad) 1.5rem; max-width: none; }
+  .left, .actions, .quiz-head { display: contents; }
+
+  /* the bar */
+  .options {
+    order: -2; position: sticky; top: 0; z-index: 10; height: var(--bar-h); margin: 0 calc(-1 * var(--pad)) 0.75rem; padding: 0 var(--pad);
+    background: #fff; border-bottom: 1px solid var(--border);
+    display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center; column-gap: 0.75rem; row-gap: 0.25rem;
+  }
+  .options .check { grid-column: 1; font-size: 0.875rem; }
+  body.practice #restartBtn { display: block; grid-column: 2; grid-row: 1 / span 2; min-height: 2.75rem; padding: 0.375rem 0.75rem; font-size: 0.8125rem; line-height: 1.2; }
+
+  /* page 1: the picker, sized to the screen */
+  h1 { margin: 0.25rem 0 0.75rem; }
+  .preset-row { margin: 0 0 0.75rem; }
+  .preset-row select { max-width: none; font-size: 1rem; padding: 0.5rem 0.5rem; } /* 16px: iOS zooms into smaller form fields */
+  .picker { align-items: stretch; justify-content: center; }
+  .sv { flex: 0 0 auto; width: min(16rem, calc(100vw - 2 * var(--pad) - 1.5rem - 0.875rem)); height: auto; aspect-ratio: 1; }
+  .hue { height: auto; }
+  .field-group input, .preset-row select { font-size: 1rem; }
+  .fields { align-items: center; }
+  .buttons { width: 100%; }
+  .buttons button { flex: 1 1 0; min-height: 2.75rem; font-size: 1rem; }
+  .debug-btn { align-self: flex-start; }
+
+  /* which page */
+  .right { display: none; }
+  body.practice .right, body.debug .right { display: block; }
+  body.practice .left > :not(.actions), body.practice .actions > .buttons { display: none; }
+
+  /* page 2: the practice */
+  .swatch-pair { position: sticky; top: var(--bar-h); z-index: 9; background: #fff; padding: 0.375rem 0 0.25rem; }
+  .swatch-col { flex: 1 1 0; min-width: 0; }
+  .target-swatch { width: 100%; height: 2.75rem; }
+  .caption { margin-top: 0.125rem; line-height: 1.2; }
+  .quiz-info { flex: none; }
+  .mixer { margin-top: 0.25rem; }
+  .mix-row { grid-template-columns: 1fr 3rem; grid-template-areas: "name name" "slider val"; row-gap: 0.125rem; padding: 0.5rem 0; }
+  .mix-row .name { grid-area: name; }
+  .mix-row .slider-wrap { grid-area: slider; }
+  .mix-row .val { grid-area: val; }
+  .quiz > .buttons { flex-wrap: wrap; }
+  .quiz > .buttons button { flex: 1 1 auto; min-height: 2.75rem; }
+  .row { flex-wrap: wrap; gap: 0.5rem 0.75rem; }
+  .row .detail { flex: 1 1 100%; }
+  .debug-swatches { margin-top: 0.5rem; }
+}

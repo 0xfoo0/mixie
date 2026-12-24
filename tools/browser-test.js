@@ -758,6 +758,170 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(await visible('#startBtn'), 'Start button is back');
   }
 
+  section('responsive layout: wide and scaled (two columns)');
+  {
+    const open = async (w, h, mobile) => {
+      const p2 = await browser.newPage();
+      await p2.setViewport({ width: w, height: h, isMobile: !!mobile, hasTouch: !!mobile, deviceScaleFactor: mobile ? 2 : 1 });
+      const log = { errs: [], dialogs: [] };
+      p2.on('pageerror', (e) => log.errs.push('pageerror: ' + e.message));
+      p2.on('console', (m) => { if (m.type() === 'error') log.errs.push(m.text()); });
+      p2.on('dialog', async (d) => { log.dialogs.push(d.message()); await d.dismiss(); });
+      await p2.goto('file://' + path.join(root, 'index.html'));
+      return { p2, log };
+    };
+    const metrics = (p2) => p2.evaluate(() => {
+      const r = (s) => { const e = document.querySelector(s); const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, r: b.right, b: b.bottom }; };
+      return {
+        rem: parseFloat(getComputedStyle(document.documentElement).fontSize), vw: window.innerWidth,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        left: r('.left'), right: r('.right'), sv: r('#sv'), slider: r('.mix-row input.slider'),
+        restartShown: getComputedStyle(document.getElementById('restartBtn')).display !== 'none',
+        optionsPos: getComputedStyle(document.querySelector('.options')).position,
+      };
+    });
+    for (const w of [1280, 1100, 1000, 900, 800, 760, 745]) {
+      const { p2, log } = await open(w, 900);
+      await p2.click('#shuffleBtn'); await p2.waitForSelector('#quiz:not([hidden])');
+      const m = await metrics(p2);
+      const wantRem = Math.max(11.8, Math.min(16, 0.016 * w));
+      ok(Math.abs(m.rem - wantRem) < 0.06, `${w}px: base size is ${wantRem.toFixed(2)}px (16px at full size, following the window below that)`, m.rem);
+      ok(m.overflow <= 0, `${w}px: no sideways scrolling`, m.overflow);
+      ok(m.right.x >= m.left.r - 1 && Math.abs(m.right.y - m.left.y) < 2, `${w}px: the two columns sit side by side`, [m.left, m.right]);
+      ok(Math.abs(m.sv.w / m.rem - 16) < 0.1, `${w}px: the picker scales with everything else (16rem square)`, m.sv.w / m.rem);
+      ok(m.slider.w / m.rem > 17.4, `${w}px: sliders keep a usable length (${(m.slider.w / m.rem).toFixed(1)}rem)`, m.slider.w / m.rem);
+      ok(!m.restartShown && m.optionsPos !== 'sticky', `${w}px: no Restart button and no sticky bar in the two-column layout`, [m.restartShown, m.optionsPos]);
+      ok(log.errs.length === 0, `${w}px: no errors`, log.errs);
+      await p2.close();
+    }
+  }
+
+  section('responsive layout: small screens (two pages)');
+  {
+    const open = async (w, h) => {
+      const p2 = await browser.newPage();
+      await p2.setViewport({ width: w, height: h, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      const log = { errs: [], dialogs: [] };
+      p2.on('pageerror', (e) => log.errs.push('pageerror: ' + e.message));
+      p2.on('console', (m) => { if (m.type() === 'error') log.errs.push(m.text()); });
+      p2.on('dialog', async (d) => { log.dialogs.push(d.message()); await d.dismiss(); });
+      await p2.goto('file://' + path.join(root, 'index.html'));
+      return { p2, log };
+    };
+    // is this element really on screen? (not display:none, has a box)
+    const shown = (p2, sel) => p2.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }).catch(() => false);
+    const box = (p2, sel) => p2.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, b: b.bottom, r: b.right }; });
+    const overflow = (p2) => p2.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const setS = (p2, i, v) => p2.$eval(`.mix-row[data-i="${i}"] input.slider`, (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+    const hexOf = (p2) => p2.$eval('#fHex', (e) => e.value.toUpperCase());
+
+    // (heights chosen so that the practice page is clearly taller than the screen: the sticky parts need something to scroll past)
+    for (const [w, h] of [[740, 640], [600, 640], [430, 700], [390, 844], [360, 740], [320, 568]]) {
+      const tag = `${w}px`;
+      const { p2, log } = await open(w, h);
+      const rem = await p2.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      ok(rem === 16, `${tag}: back to normal text size (16px)`, rem);
+
+      // ---- page 1: the picker
+      ok(await shown(p2, '#sv') && await shown(p2, '#startBtn') && await shown(p2, '#shuffleBtn') && await shown(p2, '#presetRow') && await shown(p2, '#fHex'), `${tag}: page 1 shows the picker, the preset menu, the fields and Start/Shuffle`);
+      ok(!(await shown(p2, '.right')) && !(await shown(p2, '#restartBtn')), `${tag}: page 1 does not show the practice side or Restart`);
+      const sv = await box(p2, '#sv'), hue = await box(p2, '#hue');
+      ok(Math.abs(sv.w - sv.h) <= 1 && sv.w <= 256 + 1 && hue.r <= w - 8 && Math.abs(hue.h - sv.h) <= 1, `${tag}: the picker is a square that fits the screen (${Math.round(sv.w)}px), the hue strip matches it`, [sv, hue]);
+      ok((await overflow(p2)) <= 0, `${tag}: page 1 has no sideways scrolling`, await overflow(p2));
+      const bar = await box(p2, '.options');
+      ok(await shown(p2, '#livePreview') && await shown(p2, '#watercolor') && Math.abs(bar.y) < 1 && bar.w >= w - 1, `${tag}: the option checkboxes are in a bar at the very top`, bar);
+      ok((await p2.evaluate(() => getComputedStyle(document.querySelector('.options')).position)) === 'sticky', `${tag}: and that bar is sticky`);
+
+      // ---- Start -> page 2
+      await p2.click('#livePreview');                       // a setting made on page 1 must still be there on page 2
+      await p2.evaluate(() => { const e = document.getElementById('fHex'); e.focus(); e.select(); });
+      await p2.keyboard.type('#6FB84A');
+      const picked = await hexOf(p2);
+      await p2.click('#startBtn'); await p2.waitForSelector('#quiz:not([hidden])');
+      ok(await p2.evaluate(() => document.body.classList.contains('practice')), `${tag}: Start switches to the practice page`);
+      ok(!(await shown(p2, '#sv')) && !(await shown(p2, '#startBtn')) && !(await shown(p2, '#presetRow')) && !(await shown(p2, '#fHex')) && !(await shown(p2, '.debug-btn')) && !(await shown(p2, 'h1')), `${tag}: the picker parts are hidden on page 2`);
+      ok(await shown(p2, '#quiz') && await shown(p2, '#targetSwatch') && await shown(p2, '#submitBtn') && (await p2.$$eval('#mixRows .mix-row', (e) => e.length)) === 8, `${tag}: the sliders and the buttons are shown on page 2`);
+      const bar2 = await box(p2, '.options');
+      ok(Math.abs(bar2.y) < 1 && await shown(p2, '#livePreview') && await shown(p2, '#watercolor') && await p2.$eval('#livePreview', (e) => e.checked), `${tag}: the option checkboxes are still at the top, with their state kept`, bar2);
+      ok(await shown(p2, '#restartBtn'), `${tag}: the Restart button appears next to them`);
+      const css = await p2.$eval('#restartBtn', (e) => { const c = getComputedStyle(e); return { bg: c.backgroundColor.match(/\d+/g).map(Number), fg: c.color.match(/\d+/g).map(Number), text: e.textContent }; });
+      ok(css.bg[0] > 150 && css.bg[1] < 90 && css.bg[2] < 90 && css.fg.slice(0, 3).join() === '255,255,255' && css.text === 'Restart (back to picker)', `${tag}: it is red with white text and labelled "Restart (back to picker)"`, css);
+      const rb = await box(p2, '#restartBtn');
+      ok(rb.r <= w + 0.5 && rb.x >= bar2.x + bar2.w * 0.4 && rb.b <= bar2.b + 1 && rb.h >= 30, `${tag}: and it fits in the bar and is big enough to tap`, [rb, bar2]);
+      ok((await overflow(p2)) <= 0, `${tag}: page 2 has no sideways scrolling`, await overflow(p2));
+      ok(await p2.evaluate(() => window.scrollY) === 0, `${tag}: the new page starts at its top`);
+
+      // ---- stickiness: scroll a long way down; the bar and the swatches stay put
+      await p2.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      const scrolled = await p2.evaluate(() => window.scrollY);
+      const barS = await box(p2, '.options'), strip = await box(p2, '.swatch-pair'), tgt = await box(p2, '#targetSwatch'), prev = await box(p2, '#previewSwatch');
+      ok(scrolled > 100, `${tag}: (the page really scrolls: ${Math.round(scrolled)}px)`, scrolled);
+      ok(Math.abs(barS.y) < 1 && await shown(p2, '#restartBtn'), `${tag}: scrolled down, the bar with Restart is still at the top of the screen`, barS);
+      ok(Math.abs(strip.y - barS.b) < 1.5 && tgt.w > 20 && tgt.h > 20 && prev.w > 20 && tgt.y >= barS.b - 1 && prev.y >= barS.b - 1 && Math.abs(tgt.r - prev.x) < 3, `${tag}: and the target + preview swatches stay just below it, side by side`, [barS, strip, tgt, prev]);
+      await p2.evaluate(() => window.scrollTo(0, 0));
+
+      // ---- Restart: straight back to page 1, picker on the colour last picked, no dialog
+      await setS(p2, 3, 30); await setS(p2, 5, 70); await p2.click('#submitBtn');   // some history, mid-round
+      await setS(p2, 2, 20);
+      await p2.click('#restartBtn');
+      ok(await p2.evaluate(() => !document.body.classList.contains('practice') && PM.game.state.round === null), `${tag}: Restart ends the round at once`);
+      ok(log.dialogs.length === 0, `${tag}: with no confirmation dialog`, log.dialogs);
+      ok(await shown(p2, '#sv') && await shown(p2, '#startBtn') && !(await shown(p2, '.right')) && !(await shown(p2, '#restartBtn')), `${tag}: page 1 is back`);
+      ok((await hexOf(p2)) === picked && (await p2.evaluate(() => PM.picker.getRgb().join())) === '111,184,74', `${tag}: and the picker is still on the colour that was picked`, [await hexOf(p2), picked]);
+      ok(await p2.$eval('#livePreview', (e) => e.checked) && await p2.evaluate(() => window.scrollY) === 0, `${tag}: options kept, page at the top`);
+      // a fresh round afterwards is really fresh
+      await p2.click('#startBtn'); await p2.waitForSelector('#quiz:not([hidden])');
+      ok((await p2.evaluate(() => PM.game.state.mix.getWeights().every((v) => v === 0))) && (await p2.$$eval('#rows .row', (e) => e.length)) === 0, `${tag}: Start after Restart gives an empty round`);
+      // Restart after the answer has been shown: same thing
+      await p2.click('#answerBtn');
+      ok(await p2.$eval('#restartBtn', (e) => e.textContent) === 'Restart (back to picker)', `${tag}: the label does not change after the answer is shown`);
+      await p2.click('#restartBtn');
+      ok(await shown(p2, '#sv') && (await hexOf(p2)) === picked && log.dialogs.length === 0, `${tag}: Restart after the answer works the same way`);
+
+      // ---- Shuffle on page 1 goes to page 2 with the shuffled colour as target; restart returns to that colour
+      await p2.click('#shuffleBtn'); await p2.waitForSelector('#quiz:not([hidden])');
+      const shuffled = await hexOf(p2);
+      ok(await p2.evaluate(() => document.body.classList.contains('practice')), `${tag}: Shuffle also goes to the practice page`);
+      await p2.click('#restartBtn');
+      ok((await hexOf(p2)) === shuffled && await shown(p2, '#sv'), `${tag}: Restart after Shuffle returns to the shuffled colour`);
+
+      // ---- debug: picker and result together on one page
+      await p2.click('#debugBtn');
+      await p2.waitForFunction(() => /Full solve|Live preview/.test(document.getElementById('dbgStats').textContent), { timeout: 5000 });
+      ok(await shown(p2, '#sv') && await shown(p2, '#debugPane') && await shown(p2, '#dbgRows') && !(await shown(p2, '#startBtn')) && !(await shown(p2, '#restartBtn')), `${tag}: debug mode shows the picker with the best mix under it, and no Start`);
+      ok((await overflow(p2)) <= 0, `${tag}: debug page has no sideways scrolling`, await overflow(p2));
+      await p2.click('#debugBtn');
+      ok(log.errs.length === 0, `${tag}: no errors`, log.errs);
+      await p2.close();
+    }
+
+    // ---- touch: the picker and the sliders can really be driven by finger
+    {
+      const { p2 } = await open(390, 844);
+      ok(await p2.evaluate(() => matchMedia('(pointer: coarse)').matches), 'touch emulation: the page sees a coarse pointer');
+      const before = await hexOf(p2);
+      const sv = await box(p2, '#sv');
+      await p2.touchscreen.touchStart(sv.x + sv.w * 0.2, sv.y + sv.h * 0.8);
+      await p2.touchscreen.touchMove(sv.x + sv.w * 0.5, sv.y + sv.h * 0.5);
+      await p2.touchscreen.touchMove(sv.x + sv.w * 0.8, sv.y + sv.h * 0.2);
+      await p2.touchscreen.touchEnd();
+      const afterSv = await p2.evaluate(() => ({ s: +document.getElementById('fS').value, v: +document.getElementById('fV').value }));
+      ok((await hexOf(p2)) !== before && afterSv.s > 70 && afterSv.v > 70, 'touch: dragging a finger on the colour square picks that point', afterSv);
+      await p2.click('#startBtn'); await p2.waitForSelector('#quiz:not([hidden])');
+      const wrapH = await p2.$eval('.slider-wrap', (e) => e.getBoundingClientRect().height);
+      ok(wrapH >= 36, 'touch: slider rows are tall enough for a finger', wrapH);
+      await setS(p2, 0, 70);                                                             // leave 30% of the budget
+      const sl = await box(p2, '.mix-row[data-i="4"] input.slider');
+      await p2.touchscreen.touchStart(sl.x + 20, sl.y + sl.h / 2);
+      await p2.touchscreen.touchMove(sl.x + sl.w * 0.6, sl.y + sl.h / 2);
+      await p2.touchscreen.touchMove(sl.x + sl.w - 4, sl.y + sl.h / 2);
+      await p2.touchscreen.touchEnd();
+      const val = await p2.$eval('.mix-row[data-i="4"] input.slider', (e) => +e.value);
+      ok(val === 30, 'touch: dragging a slider thumb to the far end stops at the budget cap (30)', val);
+      await p2.close();
+    }
+  }
+
   section('no external requests, no errors');
   ok(requests.every((u) => u.startsWith('file://') || u.startsWith('data:')), 'every request is local', requests.filter((u) => !u.startsWith('file://') && !u.startsWith('data:')));
   ok(errors.length === 0, 'no console or page errors', errors);

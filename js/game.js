@@ -11,7 +11,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var dom = {
     idle: $('idle'), quiz: $('quiz'), debugPane: $('debugPane'),
-    startBtn: $('startBtn'), shuffleBtn: $('shuffleBtn'), debugBtn: $('debugBtn'),
+    startBtn: $('startBtn'), shuffleBtn: $('shuffleBtn'), debugBtn: $('debugBtn'), restartBtn: $('restartBtn'),
     targetSwatch: $('targetSwatch'), notice: $('notice'), livePreview: $('livePreview'), watercolor: $('watercolor'),
     previewCol: $('previewCol'), previewSwatch: $('previewSwatch'), previewCaption: $('previewCaption'),
     mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), submitNormBtn: $('submitNormBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
@@ -194,6 +194,21 @@
     dom.debugPane.hidden = !state.debug;
     dom.quiz.hidden = state.debug || !state.round;
     dom.idle.hidden = state.debug || !!state.round;
+    // On small screens the layout is two pages and this class is the only thing that says which one shows (style.css):
+    // the practice page while a round is on, the picker page otherwise.
+    var practice = !!state.round && !state.debug;
+    if (practice !== document.body.classList.contains('practice')) {
+      document.body.classList.toggle('practice', practice);
+      window.scrollTo(0, 0); // a new page starts at its top
+    }
+  }
+  // "Restart (back to picker)", shown on small screens while a round is on: drop the round at once, no questions asked.
+  // The picker is not touched, so it is still on the colour that was last picked.
+  function restart() {
+    state.round = null; state.mix = null;
+    dom.rows.innerHTML = ''; dom.mixRows.innerHTML = '';
+    onMixChange();
+    updatePanes();
   }
 
   // ---------- normal rounds ----------
@@ -319,6 +334,7 @@
   dom.submitBtn.addEventListener('click', function () { submit(false); });
   dom.submitNormBtn.addEventListener('click', function () { submit(true); });
   dom.answerBtn.addEventListener('click', reveal);
+  dom.restartBtn.addEventListener('click', restart);
   // both options are settings, not part of a round: they only change how the current slider values are read
   dom.livePreview.addEventListener('change', function () { updatePreview(); });
   dom.watercolor.addEventListener('change', function () { if (state.mix) state.mix.setAuto(watercolor()); });
