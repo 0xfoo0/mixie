@@ -17,7 +17,7 @@
     mixRows: $('mixRows'), budget: $('budget'), submitBtn: $('submitBtn'), submitNormBtn: $('submitNormBtn'), answerBtn: $('answerBtn'), rows: $('rows'),
     dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgRows: $('dbgRows'), dbgStats: $('dbgStats'),
     dbgSimpleCol: $('dbgSimpleCol'), dbgSimpleMix: $('dbgSimpleMix'), dbgSimpleTitle: $('dbgSimpleTitle'), dbgRowsSimple: $('dbgRowsSimple'),
-    dbgBestTitle: $('dbgBestTitle'), dbgBestCaption: $('dbgBestCaption'),
+    dbgBestTitle: $('dbgBestTitle'), dbgBestCaption: $('dbgBestCaption'), dbgSimpleCaption: $('dbgSimpleCaption'),
   };
 
   var state = { debug: false, round: null, mix: null };
@@ -213,6 +213,19 @@
     updatePanes();
   }
 
+  // What the computed answers are called (the answer rows and debug mode both use this). One answer: "Best mix". Two (the best
+  // mix needs more primaries than the limit allows): the limited one, which comes first, and the unrestricted one.
+  function answerNames() {
+    var max = CFG.SIMPLE_MAX_PRIMARIES;
+    return {
+      only: 'Best mix',
+      limited: 'Best possible mix, limited to at most ' + max + ' primaries',
+      best: 'Best possible mix',
+      limitedShort: 'Limited to ' + max, bestShort: 'Best possible', // for the narrow captions under the debug swatches
+      cannotMatch: ' (closest achievable: these paints cannot match the target exactly)',
+    };
+  }
+
   // ---------- normal rounds ----------
   // rgb: the 8-bit target (picked or shuffled: either may be out of the paints' reach, which the notice says).
   function startRound(rgb) {
@@ -266,15 +279,12 @@
     // then the ABSOLUTE best (any paints). If the simple one already is the best there is, just one row. Both are seeded with the
     // player's own mixes, so neither is ever worse than something they made (the simple one only counts simple-enough mixes).
     var a = S.solveAnswers(MIXER, r.target.lab, { seeds: r.attempts.map(function (x) { return x.w; }) });
-    var unreachable = a.best.dE > CFG.UNREACHABLE_DE, max = CFG.SIMPLE_MAX_PRIMARIES, row;
-    var closest = 'Closest achievable mix (these paints cannot match the target exactly)';
+    var unreachable = a.best.dE > CFG.UNREACHABLE_DE, names = answerNames(), row;
     if (a.same) {
-      var n = a.simple.primaries;
-      row = addRow('answer', a.simple.w, M.mixDisplay(MIXER, a.simple.w), a.simple.dE,
-        (unreachable ? closest : 'Computed best mix') + ' - already simple, it uses only ' + n + (n === 1 ? ' primary' : ' primaries'));
+      row = addRow('answer', a.simple.w, M.mixDisplay(MIXER, a.simple.w), a.simple.dE, names.only + (unreachable ? names.cannotMatch : ''));
     } else {
-      addRow('answer', a.simple.w, M.mixDisplay(MIXER, a.simple.w), a.simple.dE, 'Simple mix: at most ' + max + ' primaries (' + a.simple.primaries + ' used) plus white and black');
-      row = addRow('answer', a.best.w, M.mixDisplay(MIXER, a.best.w), a.best.dE, 'Absolute best, all paints (' + a.best.primaries + ' primaries used)' + (unreachable ? ' - ' + closest.toLowerCase() : ''));
+      addRow('answer', a.simple.w, M.mixDisplay(MIXER, a.simple.w), a.simple.dE, names.limited);
+      row = addRow('answer', a.best.w, M.mixDisplay(MIXER, a.best.w), a.best.dE, names.best + (unreachable ? names.cannotMatch : ''));
     }
     state.mix.setWeights(a.simple.w); // sliders stay live, starting from the (first, simple) answer, so it can be experimented with
     dom.answerBtn.disabled = true;
@@ -316,7 +326,7 @@
   function runDebug(fast) {
     var rgb = P.getRgb(), lab = C.rgbToOklab(rgb), t0 = performance.now();
     var a = S.solveAnswers(MIXER, lab, { fast: fast });
-    var ms = performance.now() - t0, max = CFG.SIMPLE_MAX_PRIMARIES;
+    var ms = performance.now() - t0, names = answerNames();
     if (!dbgBestRows) { dbgBestRows = buildDebugRows(dom.dbgRows); dbgSimpleRows = buildDebugRows(dom.dbgRowsSimple); }
     dom.dbgTarget.style.background = C.rgbToHex(rgb);
     dom.dbgMix.style.background = M.mixDisplay(MIXER, a.best.w).hex;
@@ -327,13 +337,14 @@
       dom.dbgSimpleMix.style.background = M.mixDisplay(MIXER, a.simple.w).hex;
       fillDebugRows(dbgSimpleRows, a.simple.w);
     }
-    dom.dbgSimpleTitle.textContent = 'Simple: at most ' + max + ' primaries, plus white and black';
-    dom.dbgBestCaption.textContent = a.same ? 'Best mix' : 'Absolute best';
-    dom.dbgBestTitle.textContent = a.same ? 'Best mix (already simple: it uses only ' + a.best.primaries + (a.best.primaries === 1 ? ' primary)' : ' primaries)') : 'Absolute best: all paints';
+    dom.dbgSimpleTitle.textContent = names.limited;
+    dom.dbgSimpleCaption.textContent = names.limitedShort;
+    dom.dbgBestCaption.textContent = a.same ? names.only : names.bestShort;
+    dom.dbgBestTitle.textContent = a.same ? names.only : names.best;
     var flags = a.best.dE > CFG.HOPELESS_DE ? ' - well outside the paints\' reach' : a.best.dE > CFG.UNREACHABLE_DE ? ' - closest achievable, not an exact match' : '';
     var lines = [];
-    if (!a.same) lines.push('Simple: score ' + pct(a.simple.dE) + '   (Oklab distance ' + a.simple.dE.toFixed(4) + ', ' + a.simple.primaries + ' primaries)');
-    lines.push((a.same ? 'Best: score ' : 'Absolute best: score ') + pct(a.best.dE) + '   (Oklab distance ' + a.best.dE.toFixed(4) + ', ' + a.best.primaries + ' primaries)' + flags);
+    if (!a.same) lines.push(names.limited + ': score ' + pct(a.simple.dE) + '   (Oklab distance ' + a.simple.dE.toFixed(4) + ', ' + a.simple.primaries + ' primaries)');
+    lines.push((a.same ? names.only : names.best) + ': score ' + pct(a.best.dE) + '   (Oklab distance ' + a.best.dE.toFixed(4) + ', ' + a.best.primaries + ' primaries)' + flags);
     lines.push((fast ? 'Live preview' : 'Full solve') + ' in ' + ms.toFixed(0) + ' ms over ' + PAINTS.length + ' paints');
     dom.dbgStats.innerHTML = '';
     lines.forEach(function (t) { dom.dbgStats.appendChild(h('div', '', t)); });

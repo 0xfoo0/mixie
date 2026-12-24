@@ -473,11 +473,11 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const exp = await expectedFor(twoRgb);
     let rows = await answerRows();
     ok(rows.length === 2 && !exp.same, 'a target with two different answers shows two answer rows', rows.length);
-    ok(/^Simple mix: at most 3 primaries/.test(rows[0].label) && /^Absolute best, all paints/.test(rows[1].label), 'the SIMPLE answer comes first, the ABSOLUTE best second', rows.map((r) => r.label));
+    ok(rows[0].label === 'Best possible mix, limited to at most 3 primaries' && /^Best possible mix( \(closest achievable.*\))?$/.test(rows[1].label), 'the limited answer comes first ("Best possible mix, limited to at most 3 primaries"), the unrestricted one second ("Best possible mix")', rows.map((r) => r.label));
     ok(rows[0].bar.join() === exp.simple.join() && rows[1].bar.join() === exp.best.join(), 'the rows show what the solver computed', [rows.map((r) => r.bar), exp]);
     ok(primariesIn(rows[0].bar) <= 3 && rows[0].bar.reduce((a, b) => a + b, 0) === 100 && rows[1].bar.reduce((a, b) => a + b, 0) === 100, 'the simple row uses at most 3 primaries; both rows add up to 100%', rows.map((r) => r.bar));
     ok(rows[1].score >= rows[0].score && rows[1].bar.join() !== rows[0].bar.join(), 'the second (absolute best) scores at least as well and is a different mix', rows.map((r) => r.score));
-    ok(rows[0].label.includes('(' + exp.simpleP + ' used)') && rows[1].label.includes('(' + exp.bestP + ' primaries used)'), 'each label says how many primaries it uses', rows.map((r) => r.label));
+    ok(rows.every((r) => !/used|already simple|simple|absolute|computed/i.test(r.label) && !/\(\d/.test(r.label)), 'the labels carry no primary counts and none of the old wording', rows.map((r) => r.label));
     ok(rows.every((r) => /1px solid rgb\(0, 0, 0\)/.test(r.border)), 'both answer rows have the black outline');
     const lastTwo = await page.$$eval('#rows .row', (e) => e.slice(-2).map((r) => r.classList.contains('answer')));
     ok(lastTwo.join() === 'true,true', 'and they are the last two rows, in that order');
@@ -498,8 +498,8 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
           stats: document.getElementById('dbgStats').textContent, swatches: [...document.querySelectorAll('.dbg-swatch')].map((e) => Math.round(e.getBoundingClientRect().width)) };
       });
       ok(d.simpleShown && d.simple.join() === exp.simple.join() && d.best.join() === exp.best.join(), 'debug mode shows both mixes on frozen sliders, simple above absolute best', [d.simple, d.best]);
-      ok(d.captions.join() === 'Target,Simple mix,Absolute best' && /^Simple: at most 3 primaries/.test(d.titles[0]) && /^Absolute best/.test(d.titles[1]), 'with captions and titles', [d.captions, d.titles]);
-      ok(/Simple: score \d+\.\d%/.test(d.stats) && /Absolute best: score \d+\.\d%/.test(d.stats), 'and both scores in the stats', d.stats);
+      ok(d.captions.join() === 'Target,Limited to 3,Best possible' && d.titles.join('|') === 'Best possible mix, limited to at most 3 primaries|Best possible mix', 'with the same names as captions (short) and titles', [d.captions, d.titles]);
+      ok(/Best possible mix, limited to at most 3 primaries: score \d+\.\d%/.test(d.stats) && /Best possible mix: score \d+\.\d%/.test(d.stats) && !/simple|absolute/i.test(d.stats), 'and both scores in the stats, under the same names', d.stats);
       ok(d.swatches.length === 3 && d.swatches.every((w) => w > 60), 'three swatches', d.swatches);
     }
     // ---- a target where the simple mix is already the best: one answer
@@ -512,7 +512,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
         const shown = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return b.width > 0 && b.height > 0; };
         return { simpleShown: shown('dbgRowsSimple') || shown('dbgSimpleCol') || shown('dbgSimpleTitle'), caption: document.getElementById('dbgBestCaption').textContent, title: document.getElementById('dbgBestTitle').textContent, stats: document.getElementById('dbgStats').textContent };
       });
-      ok(expOne.same && !d.simpleShown && d.caption === 'Best mix' && /already simple/.test(d.title) && !/Simple:/.test(d.stats) && /^Best: score/m.test(d.stats), 'debug mode: when the simple mix already is the best there is one block, titled as such', d);
+      ok(expOne.same && !d.simpleShown && d.caption === 'Best mix' && d.title === 'Best mix' && !/limited|possible|simple/i.test(d.stats) && /^Best mix: score/m.test(d.stats), 'debug mode: when the limited mix already is the best there is one block, just called "Best mix"', d);
     }
     await page.click('#debugBtn');
     await page.click('#debugBtn'); await page.click('#debugBtn'); // (leave debug mode off)
@@ -522,8 +522,17 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     rows = await answerRows();
     const expOne = await expectedFor(oneRgb);
     ok(rows.length === 1 && expOne.same, 'a target whose simple mix is already the best shows just ONE answer row', rows.length);
-    ok(/^Computed best mix - already simple, it uses only \d primar(y|ies)$/.test(rows[0].label) || /^Closest achievable mix.* - already simple/.test(rows[0].label), 'labelled as the best mix that is already simple', rows[0].label);
+    ok(/^Best mix( \(closest achievable.*\))?$/.test(rows[0].label), 'a single answer is simply called "Best mix"', rows[0].label);
     ok(rows[0].bar.join() === expOne.simple.join() && primariesIn(rows[0].bar) <= 3, 'and it is the simple answer, with at most 3 primaries', rows[0].bar);
+    await page.click('#restartBtn').catch(() => {});
+
+    // ---- a target the paints cannot reach: the name stays the same, plus one short note that it is the closest possible
+    await typeInto('#fHex', '#00FFFF');
+    await page.click('#startBtn'); await waitQuiz();
+    await page.click('#answerBtn');
+    rows = await answerRows();
+    ok(rows.length >= 1 && rows.every((r) => /^Best (mix|possible mix|possible mix, limited to at most 3 primaries)( \(closest achievable: these paints cannot match the target exactly\))?$/.test(r.label)), 'unreachable target: same names, with a short "closest achievable" note on the final answer', rows.map((r) => r.label));
+    ok(/\(closest achievable: these paints cannot match the target exactly\)$/.test(rows[rows.length - 1].label) && rows.slice(0, -1).every((r) => !/closest/.test(r.label)), 'and the note is only on the last row (the best one)', rows.map((r) => r.label));
     await page.click('#restartBtn').catch(() => {});
 
     // ---- on a 320px phone, debug mode with three swatches and two blocks still fits
