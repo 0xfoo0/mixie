@@ -74,6 +74,10 @@ button {
 button:hover:not(:disabled) { background: #ececec; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:hover:not(:disabled) { background: #245a94; }
+/* the same blue family as .primary but duller and lighter (same hue, about half the saturation), so the two Submit buttons read as a pair;
+   #55789f is about as light as it can be while still giving white text the 4.5:1 contrast. */
+button.primary-soft { background: #55789f; border-color: #55789f; color: #fff; }
+button.primary-soft:hover:not(:disabled) { background: #46678c; border-color: #46678c; }
 button.danger { background: var(--danger); border-color: #a93226; color: #fff; }
 button.danger:hover:not(:disabled) { background: #a93226; }
 button:disabled { opacity: 0.45; cursor: default; }

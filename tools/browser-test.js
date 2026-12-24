@@ -773,7 +773,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       mix: (() => { const c = getComputedStyle(e.querySelector('.pair .sw')).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); })(),
     }));
     const buttons = await page.$$eval('#quiz .buttons button', (e) => e.map((b) => b.textContent));
-    ok(buttons.join('|') === 'Submit mix|Submit mix (normalized)|Show answer', 'the normalized button sits between Submit mix and Show answer', buttons);
+    ok(buttons.join('|') === 'Submit mix|Submit mix (normalized)|Show answer and end this round', 'the normalized button sits between Submit mix and Show answer', buttons);
     ok(await submitDisabled() && await normDisabled(), 'both submit buttons are disabled while every slider is 0');
     await page.click('#livePreview');
 
