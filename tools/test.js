@@ -4,15 +4,18 @@ const path = require('path');
 const vm = require('vm');
 
 const root = path.join(__dirname, '..');
-const sandbox = { window: {}, Math };
+const sandbox = { window: {}, Math, console };
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
-for (const f of ['paints', 'spectra', 'color', 'mix', 'solver']) {
-  vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), sandbox, { filename: f + '.js' });
+// same order as index.html
+for (const f of ['js/spectra', 'js/color', 'js/mix', 'js/solver', 'presets', 'js/palette']) {
+  vm.runInContext(fs.readFileSync(path.join(root, f + '.js'), 'utf8'), sandbox, { filename: f + '.js' });
 }
-vm.runInContext(fs.readFileSync(path.join(root, 'presets.js'), 'utf8'), sandbox, { filename: 'presets.js' });
 const PM = sandbox.window.PM;
-const C = PM.color, M = PM.mix, S = PM.solver, MX = PM.paletteMixer;
+// the shipped config's first paint group is what most tests below mix with
+const SET = PM.paintSets[0], PAINTS = SET.paints, MX = SET.mixer;
+const C = PM.color, M = PM.mix, S = PM.solver;
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); // 'Cadmium Red Pale Hue' -> 'cadmium-red-pale-hue'
 // Oklab -> [L, chroma, hue in degrees]; only the tests need this
 const labToLch = (lab) => { const h = (Math.atan2(lab[2], lab[1]) * 180) / Math.PI; return [lab[0], Math.hypot(lab[1], lab[2]), h < 0 ? h + 360 : h]; };
 
@@ -24,21 +27,28 @@ function section(name) { console.log('\n' + name); }
 function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 // weights in palette order from a name->percent map
-const IDX = {}; PM.PAINTS.forEach((p, i) => { IDX[p.id] = i; });
-const W = (m) => { const w = PM.PAINTS.map(() => 0); for (const k in m) w[IDX[k]] = m[k]; return w; };
+const IDX = {}; PAINTS.forEach((p, i) => { IDX[slug(p.name)] = i; });
+const W = (m) => { const w = PAINTS.map(() => 0); for (const k in m) w[IDX[k]] = m[k]; return w; };
 const hex = (m) => M.mixDisplay(MX, W(m)).hex;
 const hue = (m) => labToLch(M.mixDisplay(MX, W(m)).lab)[2];
 
-section('palette');
+section('palette (the shipped presets.js)');
 {
-  const fam = (f) => PM.PAINTS.filter((p) => p.family === f);
-  ok(PM.PAINTS.length === 8 && MX.n === 8, 'eight paints: six primaries + white + black', PM.PAINTS.length);
-  ok(fam('red').length === 2 && fam('yellow').length === 2 && fam('blue').length === 2, 'two reds, two yellows, two blues');
-  ok(['red', 'yellow', 'blue'].every((f) => fam(f).filter((p) => p.temp === 'warm').length === 1 && fam(f).filter((p) => p.temp === 'cool').length === 1), 'each primary has one warm and one cool version');
-  ok(PM.PAINTS.slice(0, 6).every((p) => p.family !== 'white' && p.family !== 'black') && PM.PAINTS[6].family === 'white' && PM.PAINTS[7].family === 'black', 'order: primaries, then white, then black');
-  ok(PM.PAINTS.every((p) => PM.SPECTRA.KS[p.id] && PM.SPECTRA.KS[p.id].length === 38), 'every paint has a 38-band spectrum (run tools/build-spectra.js if not)');
-  ok(PM.PAINTS.every((p) => p.scatter > 0 && /^#[0-9A-F]{6}$/i.test(p.hex) && p.confidence), 'every paint has hex, scatter and a provenance tag');
-  ok(Object.keys(PM.SPECTRA.KS).length === 8, 'spectra.js holds only the palette (no stale paints)', Object.keys(PM.SPECTRA.KS));
+  ok(PM.paintSets.length === 1 && PM.paintSetsError === '', 'one paint set, no error', PM.paintSets.length + ' ' + PM.paintSetsError);
+  ok(PAINTS.length === 8 && MX.n === 8, 'eight paints: six primaries + white + black', PAINTS.length);
+  ok(SET.name === 'Six primaries', 'the set is named after its group', SET.name);
+  ok(PAINTS.slice(0, 6).every((p) => !p.role) && PAINTS[6].role === 'white' && PAINTS[7].role === 'black' && SET.white === 6 && SET.black === 7, 'order: primaries, then white, then black');
+  ok(PAINTS.map((p) => p.name).join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Hansa Yellow|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'the six Cotman primaries in the group\'s order, then white and black', PAINTS.map((p) => p.name));
+  ok(PAINTS.every((p) => PM.SPECTRA.KS[p.hex] && PM.SPECTRA.KS[p.hex].length === 38), 'every paint has a 38-band spectrum (run tools/build-spectra.js if not)');
+  ok(PAINTS.every((p) => p.scatter > 0 && /^#[0-9A-F]{6}$/.test(p.hex) && typeof p.note === 'string'), 'every paint has a normalised hex, a scatter and a note');
+  ok(PAINTS.every((p) => !('temp' in p) && !('family' in p)), 'no warm/cool or family fields any more');
+  const hexes = new Set(PM.PRESETS.map((e) => PM.color.rgbToHex(PM.color.hexToRgb(e.hex))));
+  ok(Object.keys(PM.SPECTRA.KS).sort().join() === [...hexes].sort().join(), 'spectra.js holds exactly the colours of the full list (no stale ones)', Object.keys(PM.SPECTRA.KS));
+  // the committed js/spectra.js must be what tools/build-spectra.js makes of the current presets.js
+  const tmp = path.join(require('os').tmpdir(), 'colorflee-spectra-check.js');
+  require('child_process').execFileSync('node', [path.join(root, 'tools', 'build-spectra.js'), '--out', tmp], { env: Object.assign({}, process.env, { QUIET: '1' }), stdio: 'pipe' });
+  ok(fs.readFileSync(tmp, 'utf8') === fs.readFileSync(path.join(root, 'js', 'spectra.js'), 'utf8'), 'js/spectra.js is up to date with presets.js (else run node tools/build-spectra.js)');
+  fs.rmSync(tmp, { force: true });
 }
 
 section('presets.js (the shipped starter config)');
@@ -47,6 +57,96 @@ section('presets.js (the shipped starter config)');
   ok(Array.isArray(list) && list.length > 0, 'PM.PRESETS is a non-empty list');
   ok(list.every((e) => e && typeof e.name === 'string' && e.name.trim() !== '' && typeof e.hex === 'string' && PM.color.hexToRgb(e.hex) !== null), 'every entry has a name and a valid hex colour', list.filter((e) => !(e && e.name && PM.color.hexToRgb(e.hex))));
   ok(new Set(list.map((e) => e.name)).size === list.length, 'preset names are unique');
+  ok(list.filter((e) => e.role === 'white').length === 1 && list.filter((e) => e.role === 'black').length === 1, 'exactly one white and one black');
+  ok(Array.isArray(PM.GROUPS) && PM.GROUPS.every((g) => g.name && g.colors.every((n) => list.some((e) => e.name === n && !e.role))), 'every group lists colours that are in the full list (and not white or black)');
+  ok(list.every((e) => typeof e.scatter === 'number' && e.scatter > 0), 'every shipped colour has a scatter');
+}
+
+// palette.js on made-up configs: PM.PRESETS / PM.GROUPS source in, paint sets and console warnings out. The spectra of the
+// made-up colours are borrowed from the shipped white (their values do not matter here, only that a spectrum exists).
+function paletteFor(configSource, opts) {
+  opts = opts || {};
+  const warns = [];
+  const sb = { window: {}, Math, console: { warn: (m) => warns.push(m), log() {} } };
+  sb.window.window = sb.window; vm.createContext(sb);
+  for (const f of ['js/spectra', 'js/color', 'js/mix', 'js/solver']) vm.runInContext(fs.readFileSync(path.join(root, f + '.js'), 'utf8'), sb, { filename: f + '.js' });
+  const P = sb.window.PM, borrowed = P.SPECTRA.KS['#FAFAF8'];
+  vm.runInContext(configSource, sb, { filename: 'config.js' });
+  const list = Array.isArray(sb.window.PM.PRESETS) ? sb.window.PM.PRESETS : [];
+  for (const e of list) { const rgb = e && typeof e.hex === 'string' ? P.color.hexToRgb(e.hex) : null; if (rgb && !(opts.noSpectrum || []).includes(e.name)) P.SPECTRA.KS[P.color.rgbToHex(rgb)] = borrowed; }
+  vm.runInContext(fs.readFileSync(path.join(root, 'js', 'palette.js'), 'utf8'), sb, { filename: 'js/palette.js' });
+  return { PM: P, warns, names: (set) => set.paints.map((p) => p.name) };
+}
+const wrap = (body) => '(function(){var PM=(window.PM=window.PM||{});' + body + '})();';
+const NINE = "PM.PRESETS=[{name:'A',hex:'#C82613',scatter:.07},{name:'B',hex:'#7D3645',scatter:.08},{name:'C',hex:'#FCD300',scatter:.4},{name:'D',hex:'#F5E81E',scatter:.5}," +
+  "{name:'E',hex:'#190059',scatter:.02},{name:'F',hex:'#0A6296',scatter:.06},{name:'G',hex:'#123456',scatter:.1},{name:'H',hex:'#654321',scatter:.1},{name:'I',hex:'#33AA55'}," +
+  "{name:'Wht',hex:'#FAFAF8',scatter:1,role:'white'},{name:'Blk',hex:'#292421',scatter:.02,role:'black'}];";
+
+section('palette.js: paint groups drawn from the full list');
+{
+  const r = paletteFor(wrap(NINE + "PM.GROUPS=[{name:'Set 1',colors:['A','B','C','D','E','F']},{name:'Set 2',colors:['D','E','F','G','H','I']}];"));
+  const [s1, s2] = r.PM.paintSets;
+  ok(r.PM.paintSets.length === 2 && r.PM.paintSetsError === '', 'nine colours, two groups of six: two paint sets', r.PM.paintSets.length);
+  ok(r.names(s1).join() === 'A,B,C,D,E,F,Wht,Blk' && r.names(s2).join() === 'D,E,F,G,H,I,Wht,Blk', 'each set is its group in the listed order, then white and black', [r.names(s1), r.names(s2)]);
+  ok(s1.name === 'Set 1' && s2.name === 'Set 2' && s1.mixer.n === 8 && s2.mixer.n === 8 && s1.white === 6 && s1.black === 7, 'names, an 8-paint mixer per set, white and black at the end');
+  ok(s1.paints[3] === s2.paints[0] && s1.paints[4] === s2.paints[1] && s1.paints[5] === s2.paints[2], 'the three shared colours are the same paints in both sets');
+  ok(s1.mixer !== s2.mixer, 'but each set has a mixer of its own');
+  ok(r.warns.length === 1 && /"I" has no scatter, using 0\.1/.test(r.warns[0]) && s2.paints[5].scatter === 0.1, 'a colour without scatter gets 0.1 and the console says so', r.warns);
+  ok(r.PM.paletteColors.length === 11, 'the normalised full list is exposed too', r.PM.paletteColors.length);
+  // the solver works on any set, and counts primaries by role
+  const lab = C.rgbToOklab([120, 160, 90]);
+  for (const s of [s1, s2]) {
+    const sol = r.PM.solver.solveAnswers(s.mixer, lab, { fast: true }); // (the sandbox's own solver: it builds sub-mixers from its own spectra)
+    ok(sol.best.w.length === 8 && sol.best.w.reduce((a, b) => a + b, 0) === 100 && sol.simple.w.length === 8 && r.PM.solver.primariesUsed(s.mixer, sol.simple.w) <= 3, 'solver: answers over ' + s.name + ' are 8 weights summing to 100, the simple one with at most 3 primaries', [sol.best.w.join(), sol.simple.w.join()]);
+  }
+  const solBlack = r.PM.solver.solveAnswers(s2.mixer, C.rgbToOklab([0, 0, 0]), { fast: true });
+  ok(solBlack.best.w.length === s2.paints.length, 'weights always have one entry per paint of the set');
+}
+{
+  const r = paletteFor(wrap(NINE));
+  ok(r.PM.paintSets.length === 1 && r.names(r.PM.paintSets[0]).join() === 'A,B,C,D,E,F,G,H,I,Wht,Blk' && r.PM.paintSets[0].name === 'All colours', 'no PM.GROUPS: one group with every colour except white and black');
+  ok(r.PM.paintSets[0].mixer.n === 11, 'and the generic (non-8) mixer path handles it');
+}
+{
+  const r = paletteFor(wrap(NINE + "PM.GROUPS=[{colors:['A','B']},{name:'Bad',colors:['A','Nope']},{name:'Dup',colors:['A','A']},{name:'W',colors:['A','Wht']},{name:'Empty',colors:[]},{name:'NoList'},null,{name:'Good',colors:['G']}];"));
+  ok(r.PM.paintSets.map((s) => s.name).join() === 'Set 1,Good', 'a nameless group is called "Set <position>"; broken groups are skipped, good ones stay', r.PM.paintSets.map((s) => s.name));
+  ok(r.warns.some((w) => /group 2 "Bad" skipped, "Nope" is not in PM\.PRESETS/.test(w)), 'unknown colour is named in the console', r.warns);
+  ok(r.warns.some((w) => /group 3 "Dup" skipped, "A" is listed twice/.test(w)) && r.warns.some((w) => /group 4 "W" skipped, "Wht" is the white/.test(w)), 'a repeated colour and a white/black in a group are reported', r.warns);
+  ok(r.warns.some((w) => /group 5 "Empty" skipped/.test(w)) && r.warns.some((w) => /group 6 "NoList" skipped/.test(w)) && r.warns.some((w) => /group 7 skipped/.test(w)), 'empty, list-less and null groups are reported', r.warns);
+}
+{
+  const r = paletteFor(wrap(NINE + "PM.GROUPS=[{name:'New',colors:['A','G']},{name:'Fine',colors:['A','B']}];"), { noSpectrum: ['G'] });
+  ok(r.PM.paintSets.map((s) => s.name).join() === 'Fine' && r.warns.some((w) => /group 1 "New" skipped, no spectrum for "G" \(#123456\).*build-spectra\.js/.test(w)), 'a group using a colour with no spectrum is skipped and the console says to run build-spectra.js', r.warns);
+}
+{
+  const r = paletteFor(wrap("PM.PRESETS=[{name:'A',hex:'#C82613',scatter:.07},{name:'Wht',hex:'#FAFAF8',scatter:1,role:'white'}];PM.GROUPS=[{name:'G',colors:['A']}];"));
+  ok(r.PM.paintSets.length === 0 && /role: 'black'/.test(r.PM.paintSetsError), 'without a black the page gets an error sentence and no sets', r.PM.paintSetsError);
+}
+{
+  const r = paletteFor(wrap(NINE + "PM.GROUPS=[{name:'Bad',colors:['A','Nope']}];"));
+  ok(r.PM.paintSets.length === 0 && /No usable paint group/.test(r.PM.paintSetsError), 'no usable group: no sets and an error sentence', r.PM.paintSetsError);
+}
+{
+  ok(paletteFor('').PM.paintSets.length === 0 && /did not load/.test(paletteFor('').PM.paintSetsError), 'no presets.js: an error sentence, nothing thrown');
+  ok(/must be a list/.test(paletteFor(wrap("PM.PRESETS='red';")).PM.paintSetsError), 'PM.PRESETS not a list: reported');
+  ok(/must be a list/.test(paletteFor(wrap(NINE + "PM.GROUPS='x';")).PM.paintSetsError), 'PM.GROUPS not a list: reported');
+}
+{
+  const r = paletteFor(wrap("PM.PRESETS=[{name:'A',hex:'#C82613',scatter:-1},{name:'A',hex:'#7D3645',scatter:.1},{name:'X',hex:'#111111',scatter:.1,role:'grey'},{name:'W1',hex:'#FAFAF8',scatter:1,role:'white'},{name:'W2',hex:'#EEEEEE',scatter:1,role:'white'},{name:'Blk',hex:'#292421',scatter:.02,role:'black'},{name:'NoHex'},{hex:'#abc',scatter:.2}];"));
+  const set = r.PM.paintSets[0];
+  ok(set && r.names(set).join() === 'A,#AABBCC,W1,Blk', 'bad entries are skipped (second A, role grey, second white, no hex); a nameless entry is named by its hex', set && r.names(set));
+  ok(set && set.paints[0].scatter === 0.1 && r.warns.some((w) => /"A": scatter must be a number above 0/.test(w)) && r.warns.some((w) => /"A" is listed twice/.test(w)) && r.warns.some((w) => /"X" skipped, its role must be/.test(w)) && r.warns.some((w) => /"W2" skipped, only one colour can have the role "white"/.test(w)), 'each of those is reported in the console', r.warns);
+}
+
+section('tools/build-spectra.js on another presets file');
+{
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'colorflee-build-'));
+  fs.writeFileSync(path.join(dir, 'p.js'), wrap("PM.PRESETS=[{name:'One',hex:'#336699'},{name:'Same',hex:'336699'},{name:'Short',hex:'#fa0'},{name:'Bad',hex:'#12'}];"));
+  const out = require('child_process').execFileSync('node', [path.join(root, 'tools', 'build-spectra.js'), '--presets', path.join(dir, 'p.js'), '--out', path.join(dir, 's.js')], { env: Object.assign({}, process.env, { QUIET: '1' }), stdio: 'pipe' }).toString();
+  const sb = { window: {} }; sb.window.window = sb.window; vm.createContext(sb); vm.runInContext(fs.readFileSync(path.join(dir, 's.js'), 'utf8'), sb);
+  ok(Object.keys(sb.window.PM.SPECTRA.KS).sort().join() === '#336699,#FFAA00', 'one spectrum per distinct colour, keyed by the normalised hex (#fa0 -> #FFAA00, a repeated colour once)', Object.keys(sb.window.PM.SPECTRA.KS));
+  ok(/wrote .*s\.js \(2 colours/.test(out), 'it reports what it wrote', out);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 section('color round-trips');
@@ -73,25 +173,25 @@ section('color round-trips');
 
 section('mix sanity');
 {
-  for (const p of PM.PAINTS) {
-    const got = M.mixDisplay(MX, W({ [p.id]: 100 }));
+  for (const p of PAINTS) {
+    const got = M.mixDisplay(MX, W({ [slug(p.name)]: 100 }));
     const dE = C.labDist(got.lab, C.rgbToOklab(C.hexToRgb(p.hex)));
-    ok(dE < 0.03, p.id + ' at 100% reproduces its masstone', dE.toFixed(4) + ' got ' + got.hex + ' want ' + p.hex);
+    ok(dE < 0.03, p.name + ' at 100% reproduces its masstone', dE.toFixed(4) + ' got ' + got.hex + ' want ' + p.hex);
   }
   const g1 = hue({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 });
   ok(g1 > 110 && g1 < 200, 'cerulean + lemon yellow -> green hue', g1.toFixed(0) + ' ' + hex({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 }));
-  const o = hue({ 'cadmium-red-pale-hue': 50, 'cadmium-yellow-hue': 50 });
+  const o = hue({ 'cadmium-red-pale-hue': 50, 'hansa-yellow': 50 });
   ok(o > 40 && o < 80, 'warm red + warm yellow -> orange', o.toFixed(0));
   const pu = hue({ 'alizarin-crimson-hue': 50, 'ultramarine': 50 });
   ok(pu > 290 || pu < 20, 'cool red + warm blue -> purple/violet', pu.toFixed(0) + ' ' + hex({ 'alizarin-crimson-hue': 50, 'ultramarine': 50 }));
   // the classic reason for two of each primary: cool+cool mixes are cleaner than warm+warm
   const chroma = (m) => labToLch(M.mixDisplay(MX, W(m)).lab)[1];
-  const cleanOrange = chroma({ 'cadmium-red-pale-hue': 50, 'cadmium-yellow-hue': 50}), dullOrange = chroma({ 'alizarin-crimson-hue': 50, 'cadmium-yellow-hue': 50 });
+  const cleanOrange = chroma({ 'cadmium-red-pale-hue': 50, 'hansa-yellow': 50}), dullOrange = chroma({ 'alizarin-crimson-hue': 50, 'hansa-yellow': 50 });
   ok(cleanOrange > dullOrange, 'warm red + warm yellow is a more vivid orange than cool red + warm yellow', [cleanOrange.toFixed(3), dullOrange.toFixed(3)]);
-  const cleanGreen = chroma({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 }), dullGreen = chroma({ 'ultramarine': 50, 'cadmium-yellow-hue': 50 });
+  const cleanGreen = chroma({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 }), dullGreen = chroma({ 'ultramarine': 50, 'hansa-yellow': 50 });
   ok(cleanGreen > dullGreen, 'cool blue + cool yellow is a more vivid green than warm blue + warm yellow', [cleanGreen.toFixed(3), dullGreen.toFixed(3)]);
   // complements make a muted neutral, not pink (colorfle's failure)
-  const muted = labToLch(M.mixDisplay(MX, W({ 'cadmium-red-pale-hue': 25, 'cadmium-yellow-hue': 25, 'ultramarine': 50 })).lab);
+  const muted = labToLch(M.mixDisplay(MX, W({ 'cadmium-red-pale-hue': 25, 'hansa-yellow': 25, 'ultramarine': 50 })).lab);
   ok(muted[1] < 0.12, 'red + yellow + blue is a muted neutral-ish colour', muted[1].toFixed(3));
   let prev = -1, mono = true;
   for (let wt = 0; wt <= 90; wt += 10) {
@@ -102,7 +202,7 @@ section('mix sanity');
   ok(mono, 'adding white raises lightness monotonically');
   prev = 2; mono = true;
   for (let bk = 0; bk <= 90; bk += 10) {
-    const L = M.mixDisplay(MX, W({ 'cadmium-yellow-hue': 100 - bk, 'ivory-black': bk })).lab[0];
+    const L = M.mixDisplay(MX, W({ 'hansa-yellow': 100 - bk, 'ivory-black': bk })).lab[0];
     if (L > prev + 1e-9) mono = false;
     prev = L;
   }
@@ -112,11 +212,11 @@ section('mix sanity');
   const tint = labToLch(M.mixDisplay(MX, W({ 'cerulean-blue-hue': 20, 'titanium-white': 80 })).lab);
   ok(tint[0] > 0.8, 'a 20% cerulean tint on white is light', tint.map((v) => v.toFixed(2)));
   // the unrolled 8-paint path must equal the generic path
-  const mx8 = M.makeMixer(PM.PAINTS.slice()), generic = M.makeMixer(PM.PAINTS.concat(PM.PAINTS[0])); // 9 paints -> generic loop
+  const mx8 = M.makeMixer(PAINTS.slice()), generic = M.makeMixer(PAINTS.concat(PAINTS[0])); // 9 paints -> generic loop
   const w8 = [5, 10, 15, 0, 20, 10, 30, 10], w9 = w8.concat([0]);
   ok(C.labDist(M.mixLab(mx8, w8, [0, 0, 0]), M.mixLab(generic, w9, [0, 0, 0])) < 1e-9, 'unrolled 8-paint mixer equals the generic one');
-  console.log('  sample mixes: cerulean+lemon', hex({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 }), ' red+cadmium yellow', hex({ 'cadmium-red-pale-hue': 50, 'cadmium-yellow-hue': 50 }),
-    ' alizarin+ultramarine', hex({ 'alizarin-crimson-hue': 50, 'ultramarine': 50 }), ' ultramarine+cadmium yellow', hex({ 'ultramarine': 50, 'cadmium-yellow-hue': 50 }));
+  console.log('  sample mixes: cerulean+lemon', hex({ 'cerulean-blue-hue': 50, 'lemon-yellow-hue': 50 }), ' red+hansa yellow', hex({ 'cadmium-red-pale-hue': 50, 'hansa-yellow': 50 }),
+    ' alizarin+ultramarine', hex({ 'alizarin-crimson-hue': 50, 'ultramarine': 50 }), ' ultramarine+hansa yellow', hex({ 'ultramarine': 50, 'hansa-yellow': 50 }));
 }
 
 section('agreement with Mixbox on this palette (calibration reference; skipped if bench/ is not installed)');
@@ -126,9 +226,9 @@ section('agreement with Mixbox on this palette (calibration reference; skipped i
   if (!mixbox) console.log('  (skipped)');
   else {
     const rng = seeded(99); let sum = 0, n = 0;
-    const lat = PM.PAINTS.map((p) => mixbox.rgbToLatent(C.hexToRgb(p.hex)));
+    const lat = PAINTS.map((p) => mixbox.rgbToLatent(C.hexToRgb(p.hex)));
     for (let i = 0; i < 400; i++) {
-      const raw = PM.PAINTS.map((p, k) => (k < 6 ? (rng() < 0.4 ? Math.pow(rng(), 2) : 0) : k === 6 ? (rng() < 0.6 ? rng() * 1.5 : 0) : (rng() < 0.25 ? rng() * 0.3 : 0)));
+      const raw = PAINTS.map((p, k) => (k < 6 ? (rng() < 0.4 ? Math.pow(rng(), 2) : 0) : k === 6 ? (rng() < 0.6 ? rng() * 1.5 : 0) : (rng() < 0.25 ? rng() * 0.3 : 0)));
       const tot = raw.reduce((a, b) => a + b, 0);
       if (!tot) continue;
       const ww = raw.map((v) => v / tot), z = new Array(mixbox.LATENT_SIZE).fill(0);
@@ -258,10 +358,11 @@ section('two answers: simple (at most 3 primaries) and absolute best');
 section('reachability thresholds');
 {
   const dE = (rgb) => S.solve(MX, C.rgbToOklab(rgb)).dE;
-  const yellow = dE([255, 255, 0]), cyan = dE([0, 255, 255]), green = dE([40, 170, 60]);
-  console.log('  best dE: pure yellow', yellow.toFixed(3), ' pure cyan', cyan.toFixed(3), ' vivid green', green.toFixed(3));
+  const yellow = dE([255, 255, 0]), cyan = dE([0, 255, 255]), magenta = dE([255, 0, 255]), green = dE([40, 170, 60]);
+  console.log('  best dE: pure yellow', yellow.toFixed(3), ' pure cyan', cyan.toFixed(3), ' pure magenta', magenta.toFixed(3), ' vivid green', green.toFixed(3));
   ok(yellow > 0.03 && yellow < 0.08, 'pure #FFFF00 is close but not perfectly reachable', yellow);
-  ok(cyan > PM.config.HOPELESS_DE, 'pure cyan is flagged hopeless', cyan);
+  ok(cyan > PM.config.UNREACHABLE_DE, 'pure #00FFFF is not exactly reachable (the cerulean #00ABE7 gets close, so it is no longer hopeless)', cyan);
+  ok(magenta > PM.config.HOPELESS_DE, 'pure magenta is flagged hopeless (outside what these paints can make)', magenta);
   ok(green < PM.config.UNREACHABLE_DE, 'a vivid mid green is reachable', green);
 }
 

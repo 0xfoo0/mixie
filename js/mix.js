@@ -1,6 +1,6 @@
 // Kubelka-Munk paint mixing on a 38-band spectrum (two-constant KM with a wavelength-flat S per paint).
-// A "mixer" is built once for a list of paints and then evaluated for many weight vectors. K/S tables come
-// from js/spectra.js (generated).
+// A "mixer" is built once for a list of paints ({ hex, scatter }) and then evaluated for many weight vectors. K/S tables
+// come from js/spectra.js (generated from presets.js), one per hex colour.
 //
 //   ks[b] = sum_i  w_i * scatter_i * (K/S)_i[b]  /  sum_i w_i * scatter_i
 //   R[b]  = 1 + ks - sqrt(ks^2 + 2 ks)                      (inverse Kubelka-Munk)
@@ -23,12 +23,12 @@
 
   var mixerCache = {};
   function makeMixer(paints) {
-    var key = paints.map(function (p) { return p.id + ':' + p.scatter; }).join('|');
+    var key = paints.map(function (p) { return p.hex + ':' + p.scatter; }).join('|');
     if (mixerCache[key]) return mixerCache[key];
     var n = paints.length, tks = [], lite = [], t = new Float64Array(n);
     for (var i = 0; i < n; i++) {
-      var ks = S.KS[paints[i].id];
-      if (!ks) throw new Error('no spectrum for ' + paints[i].id + ' - run tools/build-spectra.js');
+      var ks = S.KS[paints[i].hex]; // spectra are keyed by the paint's normalised hex (#RRGGBB, upper case)
+      if (!ks) throw new Error('no spectrum for ' + paints[i].hex + ' - run tools/build-spectra.js');
       var arr = new Float64Array(N), l = new Float64Array(LB);
       for (var b = 0; b < N; b++) arr[b] = ks[b] * paints[i].scatter;
       for (var g = 0; g < LB; g++) l[g] = arr[liteIdx[g]];

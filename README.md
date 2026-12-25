@@ -4,6 +4,8 @@ A color mixing practice that allows only 3+3 primaries plus white and black on p
 Made to help who enjoyed painting in digital, have some idea when they pick up a brush, 
 but yet do not know how to mix the paints to get what they desire.
 
+This is not a scientific tool but a toy/helper to build intuition. See Limitation and Notes section for more comments. 
+
 # Usage
 
 Use [github page](https://0xfoo0.github.io/mixie/), or clone the repo and open the index.html file in browser. 
@@ -32,4 +34,29 @@ The program will try to present the closest possible combo as the answer.
 However, the current scoring method may not be the most desirable or of practical help.
 For example, a vibrant purple will be approximated by ultramarine plus white
 but reporting a dull purple might be more useful.
+
+# Notes on pigments and the choice of primary hex and scatter values
+
+First, scatter values are calibrated against Mixbox and are not real data. 
+
+Second, my amateur understanding is that neither pigment code nor name forms a 
+stable link with a specific coloration, so the color names used as presets in this 
+program is almost only a hint. 
+
+For example, my Cotman Watercolors 12 tube set from Winsor & Newton includes 
+a Alizarin Crimson Hue with pigment code PR179, but the same pigment code
+was used for Perylene Maroon in W&N's [professional Watercolor line](https://www.winsornewton.com/products/professional-watercolour-perylene-maroon).
+Alizarin Crimson is [commonly](https://www.colorhexa.com/e32636) mapped to `#E32636`, 
+which [this paper on historical artist pigments and color index names](https://zenodo.org/records/24725364)
+agrees with (see their `artist_pigments.csv`), but the paper instead uses PR83 as its pigment code, 
+and its PR179 is Perylene Maroon, `#7D3645`.
+
+The current hex codes are sourced from: 
+- Titanium White (PW6), Ivory Black (PBk9): the paper, no conflict between color and pigment
+- Cadmium Red Pale Hue: my tube is PY65+PR255, using the paper's Cadmium Red Light PR108 instead
+- Alizarin Crimson Hue: name and pigment conflicts, preferred pigment and used Perylene Maroon PR179 from the paper
+- Cadmium Yellow Hue -> Hansa Yellow: Cotman's is "PY97,PY65", no data in the paper, fallback to Hansa Yellow (252,211,0) from [Mixbox](https://github.com/scrtwpns/mixbox)
+- Ultramarine: no conflict between name and pigment PB29, but the paper's PB29 is #4166F5 while Mixbox's ultramarine is (25,0,89). Using mixbox's arbitrarily.
+- Lemon Yellow Hue (PY175): arbitrary, can't find data; in Cotman line it's a saturated bright light cool yellow, lighter than the lemon skin
+- Cerulean Blue Hue (PB15): arbitrary, can't find data; in Cotman line it's a light cool blue, something between azure and blue
 

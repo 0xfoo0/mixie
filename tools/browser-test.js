@@ -13,7 +13,7 @@ const ok = (c, m, x) => { if (c) passed++; else { failed++; console.log('  FAIL:
 const section = (n) => console.log('\n' + n);
 
 // palette order (= slider order)
-const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WHITE = 6, BLACK = 7;
+const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WHITE = 6, BLACK = 7;
 
 (async () => {
   const mod = await import(pathToFileURL(path.join(root, 'bench', 'node_modules', 'puppeteer-core', 'lib', 'puppeteer', 'puppeteer-core.js')).href);
@@ -178,7 +178,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await page.click('#debugBtn');
     await page.select('#preset', '5');
     await page.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent) &&
-      getComputedStyle(document.getElementById('dbgTarget')).backgroundColor === 'rgb(10, 98, 150)', { timeout: 5000 });
+      getComputedStyle(document.getElementById('dbgTarget')).backgroundColor === 'rgb(0, 171, 231)', { timeout: 5000 });
     ok(true, 'debug mode: choosing Cerulean Blue Hue shows its best mix immediately (target swatch is its colour)');
     await page.click('#debugBtn');
     // shuffle leaves the dropdown honest too
@@ -258,6 +258,129 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     }
   }
 
+  section('paint sets: groups drawn from the full list in presets.js');
+  {
+    const fs2 = require('fs'), os = require('os'), cp = require('child_process');
+    // 9 primaries (the shipped six + three made-up ones) with white and black, and two groups of six that share the three made-up ones
+    const shipped = new Function('window', fs2.readFileSync(path.join(root, 'presets.js'), 'utf8') + '; return window.PM.PRESETS;')({});
+    const extra = [{ name: 'Test Green', hex: '#2E8B57', scatter: 0.1 }, { name: 'Test Orange', hex: '#E8751A', scatter: 0.2 }, { name: 'Test Violet', hex: '#6A2C91', scatter: 0.05 }];
+    const full = shipped.slice(0, 6).concat(extra, shipped.slice(6));
+    const SET_A = ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine', 'Test Green', 'Test Orange', 'Test Violet'];
+    const SET_B = ['Alizarin Crimson Hue', 'Lemon Yellow Hue', 'Cerulean Blue Hue', 'Test Green', 'Test Orange', 'Test Violet'];
+    const config = (groups) => '(function(){var PM=(window.PM=window.PM||{});PM.PRESETS=' + JSON.stringify(full) + ';PM.GROUPS=' + JSON.stringify(groups) + ';})();';
+    const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return 'rgb(' + (n >> 16) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ')'; };
+    // a throwaway copy of the page with its own presets.js; rebuild = also run tools/build-spectra.js on it
+    const open = async (source, rebuild, viewport) => {
+      const dir = fs2.mkdtempSync(path.join(os.tmpdir(), 'colorfle-sets-'));
+      for (const f of ['index.html', 'style.css']) fs2.copyFileSync(path.join(root, f), path.join(dir, f));
+      fs2.cpSync(path.join(root, 'js'), path.join(dir, 'js'), { recursive: true });
+      fs2.writeFileSync(path.join(dir, 'presets.js'), source);
+      if (rebuild) cp.execFileSync('node', [path.join(root, 'tools', 'build-spectra.js'), '--presets', path.join(dir, 'presets.js'), '--out', path.join(dir, 'js', 'spectra.js')], { env: Object.assign({}, process.env, { QUIET: '1' }), stdio: 'pipe' });
+      const p2 = await browser.newPage();
+      await p2.setViewport(viewport || { width: 1200, height: 1000 });
+      const warns = [], errs = [];
+      p2.on('console', (m) => { if (m.type() === 'warn' || m.type() === 'warning') warns.push(m.text()); if (m.type() === 'error') errs.push(m.text()); });
+      p2.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+      await p2.goto('file://' + path.join(dir, 'index.html'));
+      return {
+        p2, warns, errs,
+        vis: (s) => p2.$eval(s, (e) => !e.hidden && e.offsetParent !== null),
+        names: () => p2.$$eval('#mixRows .mix-row .name span', (e) => e.map((x) => x.textContent)),
+        dots: () => p2.$$eval('#mixRows .mix-row .name i', (e) => e.map((x) => getComputedStyle(x).backgroundColor)),
+        start: async () => { await p2.click('#startBtn'); await p2.waitForSelector('#quiz:not([hidden])', { timeout: 5000 }); },
+        close: async () => { await p2.close(); fs2.rmSync(dir, { recursive: true, force: true }); },
+      };
+    };
+    const withWB = (names) => names.concat(['Titanium White', 'Ivory Black']);
+    const hexOf = (n) => full.find((e) => e.name === n).hex;
+
+    {
+      const g = await open(config([{ name: 'Set A', colors: SET_A }, { name: 'Set B', colors: SET_B }]), true);
+      const p2 = g.p2;
+      ok(await g.vis('#setRow'), 'with two groups the "Paint set" menu is shown');
+      ok((await p2.$$eval('#paintSet option', (e) => e.map((o) => o.textContent))).join('|') === 'Set A|Set B' && (await p2.$eval('#paintSet', (e) => e.value)) === '0', 'one entry per group, in file order, the first selected');
+      ok((await p2.$$eval('#preset option', (e) => e.map((o) => o.textContent))).join('|') === '(none)|' + full.map((e) => e.name).join('|'), 'the Preset menu lists the whole full list (all 9 colours plus white and black)');
+      await g.start();
+      ok((await g.names()).join('|') === withWB(SET_A).join('|'), 'the sliders are group A\'s six colours in order, then white and black', await g.names());
+      ok((await g.dots()).join('|') === withWB(SET_A).map((n) => rgbOf(hexOf(n))).join('|'), 'each slider\'s colour dot is that colour\'s hex from presets.js', await g.dots());
+      ok(!(await g.vis('#setHint')), 'no hint while the menu and the round agree');
+
+      // changing the menu in the middle of a round only applies to the next one
+      await p2.select('#paintSet', '1');
+      ok(await g.vis('#setHint') && /next round/.test(await p2.$eval('#setHint', (e) => e.textContent)), 'changing the menu mid-round shows "Applies from the next round"');
+      ok((await g.names()).join('|') === withWB(SET_A).join('|') && (await p2.evaluate(() => PM.game.state.round.set.name)) === 'Set A', 'the running round keeps its sliders and its set');
+      await p2.$eval('.mix-row[data-i="3"] input.slider', (e) => { e.value = 100; e.dispatchEvent(new Event('input', { bubbles: true })); });
+      await p2.click('#submitBtn');
+      const attempt = await p2.$eval('#rows .row .sw', (e) => getComputedStyle(e).backgroundColor);
+      const want = rgbOf(hexOf('Test Green')).match(/\d+/g).map(Number), got = attempt.match(/\d+/g).map(Number);
+      ok(want.every((v, k) => Math.abs(v - got[k]) <= 12), 'a 100% Test Green mix gives (about) Test Green, so a colour that exists only in presets.js really mixes', [attempt, rgbOf(hexOf('Test Green'))]);
+      await p2.click('#answerBtn');
+      const segTitles = await p2.$$eval('#rows .row .seg', (e) => e.map((x) => x.title.replace(/ \d+%$/, '')));
+      const nSeg = segTitles.length / (await p2.$$eval('#rows .row', (e) => e.length));
+      ok(nSeg === 8 && segTitles.every((t) => withWB(SET_A).includes(t)), 'after the menu change, the history and the computed answers still use group A (8 segments per bar, only A\'s names)', [...new Set(segTitles)]);
+
+      await p2.click('#startBtn');
+      await p2.waitForFunction(() => PM.game.state.round.set.name === 'Set B', { timeout: 3000 }).catch(() => {}); // (a failure shows in the checks below, not as a crash)
+      ok((await g.names()).join('|') === withWB(SET_B).join('|') && !(await g.vis('#setHint')), 'the next round uses group B (and the hint is gone)', await g.names());
+      ok(SET_A.filter((n) => SET_B.includes(n)).length === 3, '(three colours are shared by the two groups)');
+      ok(await p2.evaluate(() => { const a = PM.paintSets[0].paints, b = PM.paintSets[1].paints; return a[3] === b[3] && a[4] === b[4] && a[5] === b[5] && a[0] !== b[0]; }), 'the shared colours are the same paints in both sets');
+
+      // debug mode follows the menu, with or without a round
+      await p2.click('#debugBtn');
+      await p2.waitForFunction(() => document.querySelector('#dbgRows .mix-row .name span'), { timeout: 3000 }).catch(() => {});
+      const dbgNames = () => p2.$$eval('#dbgRows .mix-row .name span', (e) => e.map((x) => x.textContent));
+      ok((await dbgNames()).join('|') === withWB(SET_B).join('|'), 'debug mode shows the selected set (B)', await dbgNames());
+      await p2.select('#paintSet', '0');
+      await p2.waitForFunction(() => document.querySelector('#dbgRows .mix-row .name span').textContent === 'Cadmium Red Pale Hue', { timeout: 3000 }).catch(() => {});
+      ok((await dbgNames()).join('|') === withWB(SET_A).join('|') && (await dbgNames()).length === 8, 'changing the menu in debug mode switches the frozen sliders at once (A)', await dbgNames());
+      const dbgW = await p2.$$eval('#dbgRows .mix-row input.slider', (e) => e.map((x) => +x.value));
+      ok(dbgW.length === 8 && dbgW.reduce((a, b) => a + b, 0) === 100, 'and they show a solved mix of 100%', dbgW);
+      ok(/over 8 paints/.test(await p2.$eval('#dbgStats', (e) => e.textContent)), 'the stats count the set\'s paints');
+      await p2.click('#debugBtn');
+      ok(g.errs.length === 0 && g.warns.length === 0, 'no errors or warnings on the way', [g.errs, g.warns]);
+      await g.close();
+    }
+
+    {
+      // phone layout: the menu belongs to the picker page and is not shown during a round
+      const g = await open(config([{ name: 'Set A', colors: SET_A }, { name: 'Set B', colors: SET_B }]), true, { width: 390, height: 800, isMobile: true });
+      ok(await g.vis('#setRow') && await g.vis('#startBtn'), 'phone: the menu is on the picker page');
+      await g.start();
+      ok(!(await g.vis('#setRow')), 'phone: and gone while a round is on (page 2)');
+      await g.p2.click('#restartBtn');
+      ok(await g.vis('#setRow'), 'phone: back after Restart');
+      await g.close();
+    }
+
+    {
+      const g = await open(config([{ name: 'Only', colors: SET_A }]), true);
+      ok(!(await g.vis('#setRow')), 'a single group: nothing to choose, so the menu is hidden');
+      await g.start();
+      ok((await g.names()).join('|') === withWB(SET_A).join('|'), 'and the round uses that group');
+      await g.close();
+    }
+
+    {
+      // a hex that spectra.js does not know yet (presets.js edited, build-spectra.js not run): that group is skipped, the rest works
+      const g = await open(config([{ name: 'Needs rebuild', colors: SET_A }, { name: 'Shipped', colors: shipped.slice(0, 6).map((e) => e.name) }]), false);
+      ok(!(await g.vis('#setRow')) && g.warns.some((w) => /group 1 "Needs rebuild" skipped, no spectrum for .*build-spectra\.js/.test(w)), 'no spectrum for a colour: that group is skipped with a console hint to run build-spectra.js', g.warns);
+      await g.start();
+      ok((await g.names()).join('|') === withWB(shipped.slice(0, 6).map((e) => e.name)).join('|') && g.errs.length === 0, 'the other group plays normally', await g.names());
+      await g.close();
+    }
+
+    {
+      const g = await open(config([{ name: 'Broken', colors: ['No such colour'] }]), true);
+      const idle = await g.p2.$eval('#idle', (e) => e.textContent);
+      ok(/No usable paint group/.test(idle) && /console/.test(idle), 'no usable group: the page says so where the instructions would be', idle);
+      ok(await g.p2.$eval('#startBtn', (e) => e.disabled) && await g.p2.$eval('#shuffleBtn', (e) => e.disabled) && await g.p2.$eval('#debugBtn', (e) => e.disabled), 'and Start / random / debug are switched off');
+      await g.p2.focus('#fHex'); await g.p2.$eval('#fHex', (e) => e.select()); await g.p2.keyboard.type('#123456');
+      ok((await g.p2.evaluate(() => PM.picker.getRgb())).join() === '18,52,86' && (await g.p2.$$eval('#preset option', (e) => e.length)) === 1 + full.length, 'the picker and the Preset menu still work');
+      ok(g.errs.length === 0, 'without errors', g.errs);
+      await g.close();
+    }
+  }
+
   section('start + one slider per paint');
   await typeInto('#fHex', '#3CA050');
   await page.click('#startBtn');
@@ -265,9 +388,11 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   {
     ok((await rowCount()) === 8, 'eight sliders are shown at once', await rowCount());
     const names = await page.$$eval('#mixRows .mix-row .name span:not(.temp)', (e) => e.map((x) => x.textContent));
-    ok(names.join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Cadmium Yellow Hue|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'the Cotman primaries (two reds, two yellows, two blues) then white and black', names);
-    const temps = await page.$$eval('#mixRows .mix-row .temp:not(.auto)', (e) => e.map((x) => x.textContent));
-    ok(temps.join() === 'warm,cool,warm,cool,warm,cool', 'each primary is tagged warm or cool', temps);
+    ok(names.join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Hansa Yellow|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'the Cotman primaries (two reds, two yellows, two blues) then white and black', names);
+    const tags = await page.$$eval('#mixRows .mix-row .temp:not(.auto)', (e) => e.map((x) => x.textContent));
+    ok(tags.length === 0, 'no warm/cool tags next to the names', tags);
+    const tips = await page.$$eval('#mixRows .mix-row .name', (e) => e.map((x) => x.title));
+    ok(tips.length === 8 && tips.every((t) => t.length > 0) && /^PY65, PR255\./.test(tips[0]) && /^PBk9\./.test(tips[7]), 'each name\'s tooltip is the note from presets.js', tips);
     ok((await page.$$eval('#mixRows input.slider', (e) => e.every((s) => +s.value === 0))), 'every slider starts at 0');
     ok((await budget()) === 'Remaining 100%' && (await submitDisabled()), 'budget 100% and submit disabled for an empty mix', await budget());
     const tsw = await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor);
@@ -311,15 +436,15 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       await setSlider(RED_W, 70);
       ok(!(await markInfo(RED_W)).shown, 'the slider that holds the budget (the others use none, so its own limit is 100%) shows no bar', await markInfo(RED_W));
     }
-    for (const i of [ALIZARIN, CADYEL, LEMON, ULTRA, CERULEAN, WHITE, BLACK]) {
+    for (const i of [ALIZARIN, HANSA, LEMON, ULTRA, CERULEAN, WHITE, BLACK]) {
       ok((await cap(i)) === 30, 'slider ' + i + ' is capped at 30%', await cap(i));
     }
     await setSlider(ULTRA, 80);
     ok((await sliderVal(ULTRA)) === 30, 'forcing another slider to 80% is clamped to 30%', await sliderVal(ULTRA));
     ok((await mixW()).join() === '70,0,0,0,30,0,0,0' && (await budget()) === 'Ready to submit' && !(await submitDisabled()), 'total is 100%, submit enabled', await mixW());
-    ok((await cap(CADYEL)) === 0 && (await cap(RED_W)) === 70, 'once the budget is spent the others are capped at 0, the first at 70', [await cap(CADYEL), await cap(RED_W)]);
-    await setSlider(CADYEL, 10);
-    ok((await sliderVal(CADYEL)) === 0, 'a spent budget cannot be exceeded by a third slider');
+    ok((await cap(HANSA)) === 0 && (await cap(RED_W)) === 70, 'once the budget is spent the others are capped at 0, the first at 70', [await cap(HANSA), await cap(RED_W)]);
+    await setSlider(HANSA, 10);
+    ok((await sliderVal(HANSA)) === 0, 'a spent budget cannot be exceeded by a third slider');
     // real mouse drag past the cap
     await setSlider(ULTRA, 0);
     const sb = await (await slider(CERULEAN)).boundingBox();
@@ -361,10 +486,10 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const pair = await page.$eval('#rows .row .pair', (e) => [...e.children].map((c) => getComputedStyle(c).backgroundColor));
     ok(pair[1] === 'rgb(60, 160, 80)', 'row shows mix swatch next to the target swatch', pair);
     await clearMix();
-    await build({ [ALIZARIN]: 30, [CADYEL]: 30 }); // an unfinished mix when the round ends
+    await build({ [ALIZARIN]: 30, [HANSA]: 30 }); // an unfinished mix when the round ends
     await page.click('#answerBtn');
     const rows = await page.$$eval('#rows .row', (e) => e.map((r) => ({ cls: r.className, border: getComputedStyle(r).border, score: r.querySelector('.score').textContent })));
-    const nAnswers = await page.evaluate(() => { const r = PM.game.state.round; return PM.solver.solveAnswers(PM.paletteMixer, r.target.lab, { seeds: r.attempts.map((x) => x.w) }).same ? 1 : 2; });
+    const nAnswers = await page.evaluate(() => { const r = PM.game.state.round; return PM.solver.solveAnswers(PM.paintSets[0].mixer, r.target.lab, { seeds: r.attempts.map((x) => x.w) }).same ? 1 : 2; });
     ok(rows.length === 2 + nAnswers && rows.slice(2).every((r) => r.cls.includes('answer')), 'Show answer appends its answer row(s) at the bottom (one if the simple mix is already the best, else two)', [rows.map((r) => r.cls), nAnswers]);
     ok(rows.slice(2).every((r) => /1px solid rgb\(0, 0, 0\)/.test(r.border)), 'answer rows have a thin black outline', rows.slice(2).map((r) => r.border));
     ok(!rows[0].cls.includes('answer') && !/rgb\(0, 0, 0\)/.test(rows[0].border), 'attempt rows have no black outline', rows[0].border);
@@ -440,7 +565,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   await page.click('#startBtn');
   await waitQuiz();
   await page.click('#answerBtn');
-  ok((await page.$$eval('#rows .row', (e) => e.length)) === (await page.evaluate(() => PM.solver.solveAnswers(PM.paletteMixer, PM.game.state.round.target.lab).same ? 1 : 2)), 'answer can be revealed before any mix was submitted');
+  ok((await page.$$eval('#rows .row', (e) => e.length)) === (await page.evaluate(() => PM.solver.solveAnswers(PM.paintSets[0].mixer, PM.game.state.round.target.lab).same ? 1 : 2)), 'answer can be revealed before any mix was submitted');
 
   section('experimenting after the answer');
   {
@@ -472,7 +597,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await setSlider(idle, 50);
     ok((await sliderVal(idle)) === 10, 'forcing a slider past the cap is clamped', await sliderVal(idle));
     const prev1 = await hexOf('#previewSwatch');
-    ok(prev1 === await page.evaluate((w) => PM.mix.mixDisplay(PM.paletteMixer, w).hex.toUpperCase(), await mixW()), 'the preview is the mix of the current slider values', prev1);
+    ok(prev1 === await page.evaluate((w) => PM.mix.mixDisplay(PM.paintSets[0].mixer, w).hex.toUpperCase(), await mixW()), 'the preview is the mix of the current slider values', prev1);
     // nothing can be submitted, even by forcing it
     const rowsBefore = await page.$$eval('#rows .row', (e) => e.length);
     await page.evaluate(() => { PM.game.submit(false); PM.game.submit(true); });
@@ -502,7 +627,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   section('two answers: simple first, absolute best second');
   {
     // targets found with the same solver the page uses (it is deterministic)
-    const find = (cands, wantSame) => page.evaluate((cands, wantSame) => { for (const rgb of cands) { if (PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(rgb)).same === wantSame) return rgb; } return null; }, cands, wantSame);
+    const find = (cands, wantSame) => page.evaluate((cands, wantSame) => { for (const rgb of cands) { if (PM.solver.solveAnswers(PM.paintSets[0].mixer, PM.color.rgbToOklab(rgb)).same === wantSame) return rgb; } return null; }, cands, wantSame);
     const twoRgb = await find([[158, 200, 50], [184, 228, 151], [46, 95, 127], [167, 171, 33], [120, 75, 40]], false);
     const oneRgb = await find([[60, 160, 80], [240, 120, 20], [30, 150, 150]], true);
     ok(twoRgb !== null && oneRgb !== null, 'test targets found: one with two different answers, one with a single answer', [twoRgb, oneRgb]);
@@ -513,7 +638,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       border: getComputedStyle(r).border, swatch: getComputedStyle(r.querySelector('.pair .sw')).backgroundColor,
     })));
     const primariesIn = (bar) => bar.slice(0, 6).filter((v) => v > 0).length;
-    const expectedFor = (rgb) => page.evaluate((rgb) => { const a = PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(rgb)); return { simple: a.simple.w, best: a.best.w, same: a.same, simpleP: a.simple.primaries, bestP: a.best.primaries }; }, rgb);
+    const expectedFor = (rgb) => page.evaluate((rgb) => { const a = PM.solver.solveAnswers(PM.paintSets[0].mixer, PM.color.rgbToOklab(rgb)); return { simple: a.simple.w, best: a.best.w, same: a.same, simpleP: a.simple.primaries, bestP: a.best.primaries }; }, rgb);
 
     // ---- a target where the absolute best beats the simple one
     await typeInto('#fHex', toHex(twoRgb));
@@ -613,10 +738,10 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     // the target is just three independent random channel values: stub Math.random to check exactly
     const stub = (seq) => page.evaluate((seq) => { window.__rand = Math.random; let i = 0; Math.random = () => seq[i++ % seq.length]; }, seq);
     const unstub = () => page.evaluate(() => { Math.random = window.__rand; });
-    await stub([0, 0.9999, 0.5]);
+    await stub([0.9999, 0, 0.9999]);
     await page.click('#shuffleBtn'); await waitQuiz();
-    ok((await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor)) === 'rgb(0, 255, 128)', 'random numbers 0, 0.9999, 0.5 give R=0, G=255, B=128', await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor));
-    ok((await rgbFields()).join() === '0,255,128', 'and the picker shows the same colour', await rgbFields());
+    ok((await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor)) === 'rgb(255, 0, 255)', 'random numbers 0.9999, 0, 0.9999 give R=255, G=0, B=255', await page.$eval('#targetSwatch', (e) => getComputedStyle(e).backgroundColor));
+    ok((await rgbFields()).join() === '255,0,255', 'and the picker shows the same colour', await rgbFields());
     ok(await visible('#notice') && /outside what these paints can mix/.test(await text('#notice')), 'a shuffled colour the paints cannot reach gets the "outside the paints\' reach" notice');
     await stub([0.5, 0.5, 0.5]);
     await page.click('#shuffleBtn'); await waitQuiz();
@@ -630,7 +755,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await typeInto('#fHex', '#3CA050');
     await page.click('#startBtn');
     await waitQuiz();
-    const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paletteMixer, w).hex, w);
+    const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paintSets[0].mixer, w).hex, w);
     const previewHex = () => page.$eval('#previewSwatch', (e) => { const c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); });
     ok(!(await visible('#previewCol')), 'live preview is off by default: no preview swatch');
     await page.click('#livePreview'); // look at the empty swatch, then switch it off again
@@ -684,7 +809,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     const cursor = () => page.evaluate(() => ({ sv: [document.getElementById('svHandle').style.left, document.getElementById('svHandle').style.top], hue: document.getElementById('hueHandle').style.top,
       rgb: PM.picker.getRgb().join(), hex: document.getElementById('fHex').value, fields: ['fR', 'fG', 'fB', 'fH', 'fS', 'fV'].map((i) => document.getElementById(i).value).join() }));
     // where the marker should be for a given slider setting (normal mode: the preview scales the sliders up to 100 with the app's own rounding)
-    const expectFor = (w) => page.evaluate((w) => { const r = PM.mix.mixDisplay(PM.paletteMixer, PM.game.normalized(w)).rgb.map(Math.round); const hsb = PM.color.rgbToHsb(r); return { s: hsb[1], top: 100 - hsb[2], h: hsb[0] / 360 * 100, rgb: `rgb(${r[0]}, ${r[1]}, ${r[2]})`, spread: Math.max(...r) - Math.min(...r) }; }, w);
+    const expectFor = (w) => page.evaluate((w) => { const r = PM.mix.mixDisplay(PM.paintSets[0].mixer, PM.game.normalized(w)).rgb.map(Math.round); const hsb = PM.color.rgbToHsb(r); return { s: hsb[1], top: 100 - hsb[2], h: hsb[0] / 360 * 100, rgb: `rgb(${r[0]}, ${r[1]}, ${r[2]})`, spread: Math.max(...r) - Math.min(...r) }; }, w);
     const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
     await typeInto('#fHex', '#6FB84A');
@@ -706,7 +831,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(g.sv.pe === 'none' && g.hue.pe === 'none', 'the markers never catch the mouse');
 
     // it follows the mix
-    await setSlider(CERULEAN, 60); await setSlider(LEMON, 10); await setSlider(CADYEL, 15);
+    await setSlider(CERULEAN, 60); await setSlider(LEMON, 10); await setSlider(HANSA, 15);
     g = await ghost(); e = await expectFor([0, 0, 15, 10, 0, 60, 0, 0]);
     ok(near(g.sv.left, e.s, 0.05) && near(g.sv.top, e.top, 0.05) && near(g.hue.top, e.h, 0.05), 'it moves as the sliders move (a three-paint mix)', [g, e]);
     ok(JSON.stringify(await cursor()) === JSON.stringify(cur0), 'and the real cursor still has not moved');
@@ -765,7 +890,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await page.click('#startBtn');
     await waitQuiz();
     const normDisabled = () => page.$eval('#submitNormBtn', (e) => e.disabled);
-    const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paletteMixer, w).hex, w);
+    const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paintSets[0].mixer, w).hex, w);
     const swatchHex = (sel) => page.$eval(sel, (e) => { const c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); });
     const lastRow = () => page.$eval('#rows .row:last-child', (e) => ({
       label: e.querySelector('.label').textContent,
@@ -797,7 +922,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     ok(/normalized from 50%/.test(row.label), 'label shows the 50% it came from', row.label);
     // scaled values that are not whole percents are rounded so the row still adds up to exactly 100
     await clearMix();
-    await build({ [CADYEL]: 1, [LEMON]: 1, [ULTRA]: 1 });
+    await build({ [HANSA]: 1, [LEMON]: 1, [ULTRA]: 1 });
     const prev3 = await swatchHex('#previewSwatch');
     await page.click('#submitNormBtn');
     row = await lastRow();
@@ -865,7 +990,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
   {
     await page.click('#startBtn');
     await waitQuiz();
-    const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paletteMixer, w).hex, w);
+    const expected = (w) => page.evaluate((w) => PM.mix.mixDisplay(PM.paintSets[0].mixer, w).hex, w);
     const previewHex = () => page.$eval('#previewSwatch', (e) => { const c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); });
     // normal mode first: 50% is not submittable
     await setSlider(ULTRA, 50);
@@ -906,7 +1031,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       bar: [...e.querySelectorAll('.mini .seg')].map((c) => parseInt(c.style.flexBasis, 10)),
     }));
     ok(row.bar.join() === '0,0,0,0,50,30,20,0', 'the history row shows the white that was added', row.bar);
-    const wantRgb = await page.evaluate(() => { const r = PM.mix.mixDisplay(PM.paletteMixer, [0, 0, 0, 0, 50, 30, 20, 0]).rgb.map(Math.round); return `rgb(${r[0]}, ${r[1]}, ${r[2]})`; });
+    const wantRgb = await page.evaluate(() => { const r = PM.mix.mixDisplay(PM.paintSets[0].mixer, [0, 0, 0, 0, 50, 30, 20, 0]).rgb.map(Math.round); return `rgb(${r[0]}, ${r[1]}, ${r[2]})`; });
     ok(row.mix === wantRgb, 'the submitted result is the padded mix', [row.mix, wantRgb]);
     ok((await mixW()).join() === '0,0,0,0,50,30,20,0' && (await budget()) === 'Adds 20% white' && !(await submitDisabled()), 'after a watercolor submission the paints stay as set and the automatic white stays at 20', await mixW());
     // a full 100% mix gets no extra white
@@ -1029,7 +1154,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       tgt: getComputedStyle(document.getElementById('dbgTarget')).backgroundColor,
     }));
     let rows = await readRows();
-    ok(rows.length === 8 && rows.map((r) => r.name).join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Cadmium Yellow Hue|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'one row per paint, in palette order, in the same style as the mixer', rows.map((r) => r.name));
+    ok(rows.length === 8 && rows.map((r) => r.name).join('|') === 'Cadmium Red Pale Hue|Alizarin Crimson Hue|Hansa Yellow|Lemon Yellow Hue|Ultramarine|Cerulean Blue Hue|Titanium White|Ivory Black', 'one row per paint, in palette order, in the same style as the mixer', rows.map((r) => r.name));
     ok(rows.every((r) => r.disabled), 'every debug slider is frozen (disabled)');
     ok(await page.$$eval('#dbgRows .cap-mark', (e) => e.length === 8 && e.every((m) => getComputedStyle(m).display === 'none')), 'debug sliders show no budget bar');
     {
@@ -1042,7 +1167,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     }
     ok(rows.every((r) => r.label === r.value + '%'), 'each slider has its percentage to the right', rows);
     ok(rows.reduce((a, r) => a + r.value, 0) === 100, 'the shares sum to 100', rows.map((r) => r.value));
-    const expectedW = await page.evaluate(() => PM.solver.solveAnswers(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).best.w);
+    const expectedW = await page.evaluate(() => PM.solver.solveAnswers(PM.paintSets[0].mixer, PM.color.rgbToOklab(PM.picker.getRgb())).best.w);
     ok(rows.map((r) => r.value).join() === expectedW.join(), 'the sliders show exactly the solver\'s best mix', [rows.map((r) => r.value), expectedW]);
     ok(rows.every((r) => r.unused === (r.value === 0)), 'paints the best mix does not use are dimmed');
     {
@@ -1051,7 +1176,7 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
       ok(parts.filter((p) => p.unused).every((p) => p.text < 0.6 && (p.tag === null || p.tag < 0.6) && p.val < 0.6 && p.slider < 0.6), 'an unused paint\'s name, tag, percentage and whole slider (track and knob) are dimmed', parts.filter((p) => p.unused));
       ok(parts.filter((p) => !p.unused).every((p) => p.text === 1 && p.val === 1 && p.slider === 1), 'a used paint is not dimmed at all', parts.filter((p) => !p.unused));
     }
-    ok((await page.$$eval('#dbgRows .mix-row .temp:not(.auto)', (e) => e.length)) === 6, 'the warm/cool tags are shown here too');
+    ok((await page.$$eval('#dbgRows .mix-row .temp:not(.auto)', (e) => e.length)) === 0, 'no warm/cool tags here either');
     // frozen: neither the mouse nor the keyboard can move them
     const used = rows.findIndex((r) => r.value > 0);
     const sb = await (await page.$(`#dbgRows .mix-row[data-i="${used}"] input`)).boundingBox();
@@ -1063,12 +1188,12 @@ const RED_W = 0, ALIZARIN = 1, CADYEL = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, W
     await typeInto('#fHex', '#B02A60');
     // wait for the sliders to show the full solve for the NEW colour (the stats text still says "Full solve" from the old one)
     await page.waitForFunction(() => {
-      const w = PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w;
+      const w = PM.solver.solve(PM.paintSets[0].mixer, PM.color.rgbToOklab(PM.picker.getRgb())).w;
       return /Full solve/.test(document.getElementById('dbgStats').textContent) &&
         [...document.querySelectorAll('#dbgRows .mix-row input')].every((e, i) => +e.value === w[i]);
     }, { timeout: 8000 });
     const rows2 = await readRows();
-    const expected2 = await page.evaluate(() => PM.solver.solve(PM.paletteMixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
+    const expected2 = await page.evaluate(() => PM.solver.solve(PM.paintSets[0].mixer, PM.color.rgbToOklab(PM.picker.getRgb())).w);
     ok(rows2.map((r) => r.value).join() === expected2.join() && rows2.map((r) => r.value).join() !== rows.map((r) => r.value).join(), 'the sliders move when the picked colour changes', [rows2.map((r) => r.value), expected2]);
     const [r, g, b] = await rgbFields();
     const tgtNow = await page.$eval('#dbgTarget', (e) => getComputedStyle(e).backgroundColor);

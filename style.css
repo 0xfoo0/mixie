@@ -56,6 +56,9 @@ h1 { font-size: 1rem; font-weight: 600; margin: 0 0 0.875rem; }
 #hueGhost { left: 50%; } /* centred on the strip; the vertical position is the hue */
 .preset-row { display: flex; align-items: center; gap: 0.5rem; margin: -0.25rem 0 0.75rem; color: var(--muted); font-size: 0.75rem; }
 .preset-row select { flex: 1; max-width: 15.625rem; padding: 0.25rem 0.375rem; border: 1px solid var(--border); border-radius: 0.1875rem; background: #fff; font: inherit; font-size: 0.8125rem; color: var(--text); }
+/* the "Paint set" choice (one entry per group in presets.js): same look as the Preset row, but under the fields instead of under the title */
+.set-row { flex-wrap: wrap; margin: 0.875rem 0 0; }
+.set-hint { flex: 1 0 100%; font-style: italic; }
 .fields { margin-top: 0.875rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .field-group { display: flex; gap: 0.625rem; align-items: center; }
 .field-group label { display: flex; align-items: center; gap: 0.25rem; color: var(--muted); font-size: 0.75rem; }
@@ -215,6 +218,7 @@ input.slider:disabled { cursor: default; opacity: 0.5; }
   /* page 1: the picker, sized to the screen */
   h1 { margin: 0.25rem 0 0.75rem; }
   .preset-row { margin: 0 0 0.75rem; }
+  .set-row { margin: 0.75rem 0 0; }
   .preset-row select { max-width: none; font-size: 1rem; padding: 0.5rem 0.5rem; } /* 16px: iOS zooms into smaller form fields */
   .picker { align-items: stretch; justify-content: center; }
   .sv { flex: 0 0 auto; width: min(16rem, calc(100vw - 2 * var(--pad) - 1.5rem - 0.875rem)); height: auto; aspect-ratio: 1; }

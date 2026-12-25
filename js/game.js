@@ -5,8 +5,10 @@
 
   var DEBUG_IDLE_MS = 180;               // after the last picker change, re-solve at full accuracy
 
-  var PAINTS = PM.palette, MIXER = PM.paletteMixer; // the fixed palette: 6 chromatic primaries, white, black
-  var WHITE = PAINTS.map(function (p) { return p.family; }).indexOf('white');
+  // The usable paint groups of presets.js (js/palette.js). Each is { name, paints: [group colours, white, black], white: index, mixer }.
+  // A round plays one of them, fixed when the round starts (state.round.set); the "Paint set" menu picks the next round's and
+  // what debug mode shows.
+  var SETS = PM.paintSets;
 
   var $ = function (id) { return document.getElementById(id); };
   var dom = {
@@ -18,8 +20,19 @@
     dbgTarget: $('dbgTarget'), dbgMix: $('dbgMix'), dbgRows: $('dbgRows'), dbgStats: $('dbgStats'),
     dbgSimpleCol: $('dbgSimpleCol'), dbgSimpleMix: $('dbgSimpleMix'), dbgSimpleTitle: $('dbgSimpleTitle'), dbgRowsSimple: $('dbgRowsSimple'),
     dbgBestTitle: $('dbgBestTitle'), dbgBestCaption: $('dbgBestCaption'), dbgSimpleCaption: $('dbgSimpleCaption'),
+    setRow: $('setRow'), paintSet: $('paintSet'), setHint: $('setHint'),
   };
 
+  // presets.js gave nothing to mix with (palette.js has said why in the console too): say it here and leave the game switched off.
+  // The picker still works.
+  if (!SETS.length) {
+    dom.idle.textContent = PM.paintSetsError;
+    dom.idle.classList.add('notice');
+    dom.startBtn.disabled = dom.shuffleBtn.disabled = dom.debugBtn.disabled = true;
+    return;
+  }
+
+  var selected = SETS[0]; // what the "Paint set" menu shows
   var state = { debug: false, round: null, mix: null };
 
   function h(tag, cls, text) {
@@ -31,16 +44,15 @@
   function textOn(hex) { return C.rgbToOklab(C.hexToRgb(hex))[0] > 0.62 ? '#111' : '#fff'; }
   function pct(dE) { return S.score(dE).toFixed(1) + '%'; }
 
-  // One paint's row: colour dot, name, warm/cool tag, slider, percent. The mixer uses it live; debug mode uses it frozen.
-  function paintRow(i, withAutoTag) {
-    var p = PAINTS[i], row = h('div', 'mix-row'), name = h('div', 'name'), dot = h('i'), input = document.createElement('input');
+  // One paint's row (paint i of `set`): colour dot, name, slider, percent. The mixer uses it live; debug mode uses it frozen.
+  function paintRow(set, i, withAutoTag) {
+    var p = set.paints[i], row = h('div', 'mix-row'), name = h('div', 'name'), dot = h('i'), input = document.createElement('input');
     row.setAttribute('data-i', i);
     dot.style.background = p.hex;
     name.appendChild(dot); name.appendChild(h('span', '', p.name));
-    if (p.temp) name.appendChild(h('small', 'temp', p.temp));
     var autoTag = null;
     if (withAutoTag) { autoTag = h('small', 'temp auto', 'auto'); autoTag.title = 'Watercolor mode: white fills whatever the paints leave of 100%'; name.appendChild(autoTag); }
-    name.title = (p.pigments || '') + ' - masstone colour source: ' + p.confidence;
+    if (p.note) name.title = p.note;
     input.type = 'range'; input.className = 'slider'; input.min = 0; input.max = 100; input.step = 1; input.value = 0;
     input.style.setProperty('--paint', p.hex);
     input.setAttribute('aria-label', p.name + ' share');
@@ -66,7 +78,8 @@
   // Watercolor ("auto white") mode: the white slider is not the user's any more. It always shows
   // 100 - (all the other sliders), moves by itself as they change, and cannot be touched. Only the paint
   // sliders count against the budget, and getWeights() returns the effective weights including that white.
-  function MixPanel(onChange, auto) {
+  function MixPanel(set, onChange, auto) {
+    var PAINTS = set.paints, WHITE = set.white;
     var n = PAINTS.length, w = PAINTS.map(function () { return 0; }), rows = [];
     dom.mixRows.innerHTML = '';
 
@@ -100,7 +113,7 @@
     }
 
     PAINTS.forEach(function (p, i) {
-      var r = paintRow(i, i === WHITE), input = r.input;
+      var r = paintRow(set, i, i === WHITE), input = r.input;
       input.addEventListener('input', function () { // clamp to what the budget allows, wherever the user dragged to
         if (auto && i === WHITE) { refresh(); return; } // a disabled control can still be sent events by scripts: ignore them and put the slider back
         w[i] = Math.max(0, Math.min(cap(i), Math.round(Number(input.value))));
@@ -120,9 +133,9 @@
     };
   }
 
-  function miniBar(w) {
+  function miniBar(set, w) {
     var bar = h('div', 'mini');
-    PAINTS.forEach(function (p, i) {
+    set.paints.forEach(function (p, i) {
       var s = h('div', 'seg', w[i] >= 8 ? w[i] + '%' : '');
       s.style.flex = '0 0 ' + w[i] + '%'; s.style.background = p.hex; s.style.color = textOn(p.hex);
       s.title = p.name + ' ' + w[i] + '%';
@@ -190,7 +203,7 @@
     var m = state.mix, empty = !m || m.total() === 0;
     dom.previewSwatch.classList.toggle('empty', empty);
     if (empty) { dom.previewSwatch.style.background = ''; P.setGhost(null); return; }
-    var res = M.mixDisplay(MIXER, submissionWeights());
+    var res = M.mixDisplay(state.round.set.mixer, submissionWeights()); // (a panel exists only while a round does)
     dom.previewSwatch.style.background = res.hex;
     P.setGhost(state.debug ? null : res.rgb.map(Math.round));
   }
@@ -216,6 +229,7 @@
     dom.rows.innerHTML = ''; dom.mixRows.innerHTML = '';
     onMixChange();
     updatePanes();
+    updateSetHint();
   }
 
   // What the computed answers are called (the answer rows and debug mode both use this). One answer: "Best mix". Two (the best
@@ -234,17 +248,19 @@
   // ---------- normal rounds ----------
   // rgb: the 8-bit target (picked or shuffled: either may be out of the paints' reach, which the notice says).
   function startRound(rgb) {
-    var lab = C.rgbToOklab(rgb);
-    var hopeless = S.solve(MIXER, lab).dE > CFG.HOPELESS_DE;
-    state.round = { target: { rgb: rgb, hex: C.rgbToHex(rgb), lab: lab }, attempts: [], revealed: false };
+    var lab = C.rgbToOklab(rgb), set = selected;
+    var hopeless = S.solve(set.mixer, lab).dE > CFG.HOPELESS_DE;
+    state.round = { target: { rgb: rgb, hex: C.rgbToHex(rgb), lab: lab }, attempts: [], revealed: false, set: set };
     dom.targetSwatch.style.background = state.round.target.hex;
     dom.notice.hidden = !hopeless;
     dom.notice.textContent = hopeless ? 'Heads up: this colour is outside what these paints can mix. Aim for the right hue and brightness; the saturation will fall short.' : '';
     dom.rows.innerHTML = '';
     dom.answerBtn.disabled = false;
-    state.mix = MixPanel(onMixChange, watercolor());
-    onMixChange(); // (the call made while building the panel saw the previous round's panel)
+    state.mix = null; // (so the call made while building the panel does not apply the previous round's panel, maybe of another set, to this one)
+    state.mix = MixPanel(set, onMixChange, watercolor());
+    onMixChange();
     updatePanes();
+    updateSetHint();
   }
 
   function updateSubmit() { dom.submitBtn.disabled = !canSubmit(); dom.submitNormBtn.disabled = !canSubmitNormalized(); }
@@ -257,7 +273,7 @@
     pair.appendChild(a); pair.appendChild(b);
     var detail = h('div', 'detail');
     detail.appendChild(h('div', 'label', label));
-    detail.appendChild(miniBar(w));
+    detail.appendChild(miniBar(r.set, w));
     row.appendChild(pair); row.appendChild(h('div', 'score', pct(dE))); row.appendChild(detail);
     dom.rows.appendChild(row);
     return row;
@@ -269,8 +285,8 @@
   function submit(normalizedOnly) {
     var r = state.round;
     if (!r || r.revealed || !(normalizedOnly ? canSubmitNormalized() : canSubmit())) return;
-    var set = state.mix.total(), w = submissionWeights(), res = M.mixDisplay(MIXER, w), dE = C.labDist(res.lab, r.target.lab);
-    var label = 'Mix ' + (r.attempts.length + 1) + (!watercolor() && set !== 100 ? ' (normalized from ' + set + '%)' : '');
+    var total = state.mix.total(), w = submissionWeights(), res = M.mixDisplay(r.set.mixer, w), dE = C.labDist(res.lab, r.target.lab);
+    var label = 'Mix ' + (r.attempts.length + 1) + (!watercolor() && total !== 100 ? ' (normalized from ' + total + '%)' : '');
     r.attempts.push({ w: w, dE: dE });
     addRow('attempt', w, res, dE, label);
     // The sliders stay exactly where they are, so the next try can be a small adjustment of this one.
@@ -283,13 +299,14 @@
     // Two answers, in this order: first a SIMPLE one (at most CFG.SIMPLE_MAX_PRIMARIES of the primaries, plus white and black),
     // then the ABSOLUTE best (any paints). If the simple one already is the best there is, just one row. Both are seeded with the
     // player's own mixes, so neither is ever worse than something they made (the simple one only counts simple-enough mixes).
-    var a = S.solveAnswers(MIXER, r.target.lab, { seeds: r.attempts.map(function (x) { return x.w; }) });
+    var mixer = r.set.mixer;
+    var a = S.solveAnswers(mixer, r.target.lab, { seeds: r.attempts.map(function (x) { return x.w; }) });
     var unreachable = a.best.dE > CFG.UNREACHABLE_DE, names = answerNames(), row;
     if (a.same) {
-      row = addRow('answer', a.simple.w, M.mixDisplay(MIXER, a.simple.w), a.simple.dE, names.only + (unreachable ? names.cannotMatch : ''));
+      row = addRow('answer', a.simple.w, M.mixDisplay(mixer, a.simple.w), a.simple.dE, names.only + (unreachable ? names.cannotMatch : ''));
     } else {
-      addRow('answer', a.simple.w, M.mixDisplay(MIXER, a.simple.w), a.simple.dE, names.limited);
-      row = addRow('answer', a.best.w, M.mixDisplay(MIXER, a.best.w), a.best.dE, names.best + (unreachable ? names.cannotMatch : ''));
+      addRow('answer', a.simple.w, M.mixDisplay(mixer, a.simple.w), a.simple.dE, names.limited);
+      row = addRow('answer', a.best.w, M.mixDisplay(mixer, a.best.w), a.best.dE, names.best + (unreachable ? names.cannotMatch : ''));
     }
     state.mix.setWeights(a.simple.w); // sliders stay live, starting from the (first, simple) answer, so it can be experimented with
     dom.answerBtn.disabled = true;
@@ -297,12 +314,12 @@
   }
 
   // ---------- debug mode ----------
-  var dbg = { raf: 0, timer: 0 }, dbgBestRows = null, dbgSimpleRows = null;
+  var dbg = { raf: 0, timer: 0 }, dbgBestRows = null, dbgSimpleRows = null, dbgSet = null; // dbgSet: the paint set the rows were built for
   // the same rows as the mixer, but read-only: every slider is disabled and only ever set by the solver
-  function buildDebugRows(container) {
+  function buildDebugRows(set, container) {
     container.innerHTML = '';
-    return PAINTS.map(function (p, i) {
-      var r = paintRow(i, false);
+    return set.paints.map(function (p, i) {
+      var r = paintRow(set, i, false);
       r.input.disabled = true; r.input.tabIndex = -1;
       r.draw(0, 1, false); // no checkerboard "unavailable" part and no bar: nothing here is capped, it is just a readout
       container.appendChild(r.row);
@@ -329,17 +346,17 @@
     });
   }
   function runDebug(fast) {
-    var rgb = P.getRgb(), lab = C.rgbToOklab(rgb), t0 = performance.now();
-    var a = S.solveAnswers(MIXER, lab, { fast: fast });
+    var rgb = P.getRgb(), lab = C.rgbToOklab(rgb), t0 = performance.now(), set = selected, mixer = set.mixer;
+    var a = S.solveAnswers(mixer, lab, { fast: fast });
     var ms = performance.now() - t0, names = answerNames();
-    if (!dbgBestRows) { dbgBestRows = buildDebugRows(dom.dbgRows); dbgSimpleRows = buildDebugRows(dom.dbgRowsSimple); }
+    if (dbgSet !== set) { dbgBestRows = buildDebugRows(set, dom.dbgRows); dbgSimpleRows = buildDebugRows(set, dom.dbgRowsSimple); dbgSet = set; }
     dom.dbgTarget.style.background = C.rgbToHex(rgb);
-    dom.dbgMix.style.background = M.mixDisplay(MIXER, a.best.w).hex;
+    dom.dbgMix.style.background = M.mixDisplay(mixer, a.best.w).hex;
     fillDebugRows(dbgBestRows, a.best.w);
     // when the simple answer already is the best there is, there is only one mix to show
     dom.dbgSimpleCol.hidden = dom.dbgSimpleTitle.hidden = dom.dbgRowsSimple.hidden = a.same;
     if (!a.same) {
-      dom.dbgSimpleMix.style.background = M.mixDisplay(MIXER, a.simple.w).hex;
+      dom.dbgSimpleMix.style.background = M.mixDisplay(mixer, a.simple.w).hex;
       fillDebugRows(dbgSimpleRows, a.simple.w);
     }
     dom.dbgSimpleTitle.textContent = names.limited;
@@ -350,7 +367,7 @@
     var lines = [];
     if (!a.same) lines.push(names.limited + ': score ' + pct(a.simple.dE) + '   (Oklab distance ' + a.simple.dE.toFixed(4) + ', ' + a.simple.primaries + ' primaries)');
     lines.push((a.same ? names.only : names.best) + ': score ' + pct(a.best.dE) + '   (Oklab distance ' + a.best.dE.toFixed(4) + ', ' + a.best.primaries + ' primaries)' + flags);
-    lines.push((fast ? 'Live preview' : 'Full solve') + ' in ' + ms.toFixed(0) + ' ms over ' + PAINTS.length + ' paints');
+    lines.push((fast ? 'Live preview' : 'Full solve') + ' in ' + ms.toFixed(0) + ' ms over ' + set.paints.length + ' paints');
     dom.dbgStats.innerHTML = '';
     lines.forEach(function (t) { dom.dbgStats.appendChild(h('div', '', t)); });
   }
@@ -363,6 +380,23 @@
     updatePreview(); // (hides or restores the live-mix marker on the picker)
     if (on) scheduleDebug();
   }
+
+  // ---------- paint set menu ----------
+  // One entry per group of presets.js; there is nothing to choose with one, so the menu is hidden then. A running round keeps the set it
+  // started with (its sliders, mixer and answers all belong to it), so a change applies from the next round; the hint says so.
+  // Debug mode (no round needed) follows the menu at once.
+  SETS.forEach(function (s, i) {
+    var o = document.createElement('option');
+    o.value = String(i); o.textContent = s.name;
+    dom.paintSet.appendChild(o);
+  });
+  dom.setRow.hidden = SETS.length < 2;
+  function updateSetHint() { dom.setHint.hidden = !(state.round && state.round.set !== selected); }
+  dom.paintSet.addEventListener('change', function () {
+    selected = SETS[+dom.paintSet.value];
+    updateSetHint();
+    if (state.debug) scheduleDebug();
+  });
 
   // ---------- wiring ----------
   dom.startBtn.addEventListener('click', function () { startRound(P.getRgb()); });

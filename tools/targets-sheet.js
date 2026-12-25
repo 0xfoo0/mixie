@@ -4,10 +4,10 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { pathToFileURL } = require('url');
 const root = path.join(__dirname, '..');
-const sb = { window: {}, Math }; sb.window.window = sb.window; vm.createContext(sb);
-for (const f of ['paints', 'spectra', 'color', 'mix', 'solver']) vm.runInContext(fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8'), sb);
+const sb = { window: {}, Math, console }; sb.window.window = sb.window; vm.createContext(sb);
+for (const f of ['js/spectra', 'js/color', 'js/mix', 'js/solver', 'presets', 'js/palette']) vm.runInContext(fs.readFileSync(path.join(root, f + '.js'), 'utf8'), sb);
 const PM = sb.window.PM, C = PM.color, M = PM.mix, S = PM.solver;
-const MX = PM.paletteMixer;
+const MX = PM.paintSets[0].mixer; // the first paint group of presets.js
 let seed = 2024; const rng = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 let cells = '';
 for (let i = 0; i < 80; i++) {

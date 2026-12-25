@@ -46,6 +46,12 @@
         </div>
       </div>
 
+      <div id="setRow" class="preset-row set-row" hidden> <!-- one choice per paint group in presets.js; game.js shows it when there are two or more -->
+        <label for="paintSet">Paint set</label>
+        <select id="paintSet"></select>
+        <span id="setHint" class="set-hint" hidden>Applies from the next round</span>
+      </div>
+
       <div class="actions">
         <div class="buttons">
           <button id="startBtn" class="primary" type="button">Start with the picked color</button>
@@ -118,12 +124,12 @@
   </div>
 
   <!-- classic scripts, no modules, so this works from file:// -->
-  <script src="js/paints.js"></script>
   <script src="js/spectra.js"></script>
   <script src="js/color.js"></script>
   <script src="js/mix.js"></script>
   <script src="js/solver.js"></script>
-  <script src="presets.js"></script> <!-- your colour presets: edit this file -->
+  <script src="presets.js"></script> <!-- your colours and paint groups: edit this file -->
+  <script src="js/palette.js"></script>
   <script src="js/picker.js"></script>
   <script src="js/game.js"></script>
 </body>

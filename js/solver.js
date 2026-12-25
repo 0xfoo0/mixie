@@ -1,5 +1,5 @@
-// Scoring, best-answer search and target generation for the fixed palette (PM.PAINTS: 6 chromatic primaries,
-// white, black). Weights are whole percents summing to 100, in PM.PAINTS order.
+// Scoring, best-answer search and target generation for a paint set (js/palette.js: usually 6 chromatic primaries, then
+// white, then black). Weights are whole percents summing to 100, in the mixer's paint order.
 (function () {
   var PM = (window.PM = window.PM || {});
   var M = PM.mix;
@@ -96,7 +96,7 @@
   // On an exact tie the choice with fewer paints wins (the choices are tried smallest first).
   function splitPaints(mixer) {
     var g = { primaries: [], neutrals: [] };
-    mixer.paints.forEach(function (p, i) { (p.family === 'white' || p.family === 'black' ? g.neutrals : g.primaries).push(i); });
+    mixer.paints.forEach(function (p, i) { (p.role === 'white' || p.role === 'black' ? g.neutrals : g.primaries).push(i); });
     return g;
   }
   function combinations(items, maxSize) { // every subset of `items` with at most maxSize members, smallest first
@@ -164,8 +164,6 @@
     return [Math.floor(rng() * 256), Math.floor(rng() * 256), Math.floor(rng() * 256)];
   }
 
-  PM.palette = PM.PAINTS;
-  PM.paletteMixer = M.makeMixer(PM.PAINTS);
   PM.solver = {
     score: score, evalDE: evalDE, solve: solve, solveSimple: solveSimple, solveAnswers: solveAnswers, primariesUsed: primariesUsed,
     generateTarget: generateTarget, forEachLattice: forEachLattice,
