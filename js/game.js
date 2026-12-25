@@ -376,6 +376,8 @@
     state.debug = on;
     document.body.classList.toggle('debug', on);
     dom.debugBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    dom.debugBtn.textContent = on ? 'Back to practice mode' : 'Just calculate';
+    dom.shuffleBtn.textContent = on ? 'Get a random color' : 'Start with a random color';
     updatePanes();
     updatePreview(); // (hides or restores the live-mix marker on the picker)
     if (on) scheduleDebug();

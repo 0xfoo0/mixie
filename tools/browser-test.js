@@ -1122,14 +1122,19 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     const hoverOff = await look('#debugBtn');
     await page.hover('#shuffleBtn');
     ok(hoverOff === (await look('#shuffleBtn')), 'and it reacts to the mouse like a regular button', [hoverOff, await look('#shuffleBtn')]);
+    ok((await text('#debugBtn')) === 'Just calculate', 'Debug button, not activated: labelled "Just calculate"');
     await page.click('#debugBtn');   // activate; the mouse is still over it
     const on = 'rgb(255, 244, 214) | rgb(214, 164, 0) | rgb(107, 82, 0)';
+    ok((await text('#debugBtn')) === 'Back to practice mode', 'activated: labelled "Back to practice mode"');
+    ok((await text('#shuffleBtn')) === 'Get a random color', 'activated: the random button is labelled "Get a random color"');
     ok((await look('#debugBtn')) === on, 'activated: the yellow look, also while the mouse is still over the button', await look('#debugBtn'));
     await page.mouse.move(5, 5);
     ok((await look('#debugBtn')) === on, 'activated: and when the mouse is away', await look('#debugBtn'));
     await page.click('#debugBtn');   // leave debug mode
     await page.mouse.move(5, 5);
     ok((await look('#debugBtn')) === (await look('#shuffleBtn')), 'switched off again: back to the regular look');
+    ok((await text('#debugBtn')) === 'Just calculate', 'switched off again: labelled "Just calculate" once more');
+    ok((await text('#shuffleBtn')) === 'Start with a random color', 'switched off again: the random button is "Start with a random color" once more');
   }
 
   section('debug mode');
