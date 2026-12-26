@@ -4,7 +4,7 @@ A color mixing practice that allows only 3+3 primaries plus white and black on p
 Made to help who enjoyed painting in digital, have some idea when they pick up a brush, 
 but yet do not know how to mix the paints to get what they desire.
 
-This is not a scientific tool but a toy/helper to build intuition. See Limitation and Notes section for more comments. 
+This is not a scientific tool but a toy/helper to build intuition. Read more in Limitation and Notes sections. 
 
 # Usage
 
