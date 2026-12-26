@@ -84,7 +84,12 @@ const picture = (w, h) => (x, y) => {
     const slotBoxes = await ev(() => Array.from(document.querySelectorAll('#slots .slot')).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.bottom]; }));
     ok(slotBoxes.length === 3 && slotBoxes.every((b, i) => i === 0 || (Math.abs(b[0] - slotBoxes[0][0]) < 1 && b[1] >= slotBoxes[i - 1][2] - 1)), 'the three colour menus are stacked, one under the other', slotBoxes);
     ok((await ev(() => document.getElementById('applyBtn').textContent)) === 'Apply Gamut Filter', 'button label');
-    ok(!(await visible('#results')) && !(await visible('#wheelFig')), 'no wheel or images before the first click');
+    ok(!(await visible('#results')), 'no images before the first click');
+    ok(await visible('#wheelFig'), 'the colour wheel is visible from the start');
+    const w0 = await ev(() => { const c = document.getElementById('wheelCanvas'), x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let drawn = 0; for (let i = 3; i < x.length; i += 4) if (x[i] > 0) drawn++; return { w: c.width, h: c.height, drawn, pts: PM.gf.ui.state.wheel.points.map((p) => p.name) }; });
+    ok(w0.w > 300 && w0.drawn > 50000 && w0.pts.join() === 'Cadmium Red Pale Hue,Hansa Yellow,Ultramarine', 'it is drawn for the default colours before any click', w0);
+    const wb = await box('#wheelFig'), ib = await box('#inputs');
+    ok(wb.left >= ib.left + ib.width - 1 && Math.abs(wb.top - ib.top) < 40, 'and sits to the right of the inputs, level with them', [wb, ib]);
     ok(!(await visible('#progress')) && !(await visible('#message')), 'no progress or message at the start');
   }
 
@@ -190,6 +195,14 @@ const picture = (w, h) => (x, y) => {
     ok(w.inside.slice(0, 3).every((v, k) => Math.abs(v - w.insideFull[k]) <= 2), 'inside the triangle the wheel is at full strength', [w.inside, w.insideFull]);
     ok(w.outside && w.outside.slice(0, 3).every((v, k) => Math.abs(v - Math.round(w.outsideFull[k] * 0.35 + 255 * 0.65)) <= 2), 'outside the triangle it is dimmed 65% toward white', [w.outside, w.outsideFull]);
     ok(w.corner[3] === 0 && w.far[3] === 0, 'outside the disc the canvas is transparent');
+    const oth = await ev(() => {
+      const st = PM.gf.ui.state, L = st.wheel.canvasInfo, ctx = document.getElementById('wheelCanvas').getContext('2d');
+      return { names: st.wheel.others.map((q) => q.name), hexes: st.wheel.others.map((q) => q.hex), dots: L.otherPositions.map((p) => Array.from(ctx.getImageData(Math.round(p[0] * L.dpr), Math.round(p[1] * L.dpr), 1, 1).data)), edges: L.positions.length, labels: L.labels.map((l) => [l.name, l.hidden]) };
+    });
+    ok(oth.names.join() === 'Alizarin Crimson Hue,Lemon Yellow Hue,Cerulean Blue Hue', 'the three colours that are not selected are on the wheel too', oth.names);
+    ok(oth.dots.every((d, i) => hexRgb(oth.hexes[i]).every((v, k) => Math.abs(v - d[k]) <= 2)), 'each in its own colour', [oth.dots, oth.hexes]);
+    ok(oth.edges === 3, 'and the triangle still joins only the three selected colours (three corners)');
+    ok(oth.labels.length === 6 && oth.labels.every((l) => !l[1]), 'all six names are shown (none had to be hidden)', oth.labels);
     ok(w.dims[2] > w.dims[3] && w.dims[0] === w.dims[2] * w.dims[4], 'the canvas leaves room beside the wheel for the names', w.dims);
     ok(w.info === '' && !(await visible('#wheelInfo')), 'the wheel has no caption', w.info);
     // the triangle edge: sample along each edge midpoint, the three lines are dark
@@ -215,14 +228,21 @@ const picture = (w, h) => (x, y) => {
 
   section('results describe the applied selection; cache');
   {
-    const before = await ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
+    const snap = () => ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
+    await ev(() => { window.__draws = 0; const d = PM.gf.wheel.draw; PM.gf.wheel.draw = function () { window.__draws++; return d.apply(this, arguments); }; });
+    const before = await snap();
     await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Cerulean Blue Hue'; s[2].dispatchEvent(new Event('change')); document.getElementById('blackChk').checked = false; document.getElementById('blackChk').dispatchEvent(new Event('change')); });
-    const after = await ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
-    ok(before.wheel === after.wheel && before.stats === after.stats && before.out === after.out && before.applied === after.applied && (await visible('#results')), 'changing a menu or the black box does not touch the shown results');
+    const after = await snap();
+    ok(before.wheel !== after.wheel && (await ev(() => window.__draws)) === 1, 'a menu change redraws the wheel at once (one redraw), without Apply');
+    ok(before.stats === after.stats && before.out === after.out && before.applied === after.applied && (await visible('#results')), 'while the images and stats keep describing the applied selection');
+    const live = await ev(() => { const st = PM.gf.ui.state, L = st.wheel.canvasInfo, ctx = document.getElementById('wheelCanvas').getContext('2d'), p = L.positions[2], d = ctx.getImageData(Math.round(p[0] * L.dpr), Math.round(p[1] * L.dpr), 1, 1).data; return { names: st.wheel.points.map((q) => q.name), dot: [d[0], d[1], d[2]] }; });
+    ok(live.names[2] === 'Cerulean Blue Hue' && live.dot.join() === '0,171,231', 'the third dot is now the cerulean, in its own colour', live);
+    const swap = await ev(() => PM.gf.ui.state.wheel.others.map((q) => q.name));
+    ok(swap.length === 3 && swap.indexOf('Ultramarine') >= 0 && swap.indexOf('Cerulean Blue Hue') < 0, 'the colour that was swapped out is now shown unselected, the new one is not', swap);
     // apply the new selection: four paints, a rebuild
     const t1 = Date.now(); await click(); await waitDone(); const rebuildMs = Date.now() - t1;
     const r = await ev(() => ({ n: PM.gf.ui.state.gamut.mixer.n, cached: PM.gf.ui.state.gamut.cached, applied: PM.gf.ui.state.applied, wheel: document.getElementById('wheelCanvas').toDataURL(), names: PM.gf.ui.state.wheel.points.map((p) => p.name) }));
-    ok(r.n === 4 && r.cached === false && r.names[2] === 'Cerulean Blue Hue' && r.wheel !== before.wheel, 'a changed selection rebuilds (four paints without black) and redraws the wheel', r.names);
+    ok(r.n === 4 && r.cached === false && r.names[2] === 'Cerulean Blue Hue' && (await ev(() => window.__draws)) === 1, 'a changed selection rebuilds (four paints without black); Apply does not redraw the wheel, it already showed the selection', [r.n, r.cached, r.names[2]]);
     ok(JSON.stringify(r.applied.black) === 'false', 'the black box is part of the applied selection');
     // same selection again: cached, much faster
     const t2 = Date.now(); await click(); await waitDone(); const cachedMs = Date.now() - t2;
@@ -233,6 +253,17 @@ const picture = (w, h) => (x, y) => {
     await click(); await waitDone();
     ok(await ev(() => PM.gf.ui.state.gamut.mixer.n === 5 && PM.gf.ui.state.gamut.cached === true), 'switching back finds the first table still cached');
     ok(errors.length === 0, 'no errors so far', errors);
+  }
+
+  section('live wheel: duplicates and speed');
+  {
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[1].value = 'Cadmium Red Pale Hue'; s[1].dispatchEvent(new Event('change')); });
+    ok((await visible('#wheelInfo')) && /cover no area/.test(await ev(() => document.getElementById('wheelInfo').textContent)), 'the same colour twice: the wheel says the triangle covers no area, immediately');
+    ok(await ev(() => { const n = PM.gf.ui.state.wheel.others.length; return n === 4; }), 'with two menus on the same colour four colours are unselected', await ev(() => PM.gf.ui.state.wheel.others.length));
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[1].value = 'Hansa Yellow'; s[1].dispatchEvent(new Event('change')); });
+    ok(!(await visible('#wheelInfo')), 'and the warning goes away when the colours differ again');
+    const ms = await ev(() => { const s = document.querySelectorAll('#slots select'), names = Array.from(s[0].options).map((o) => o.value), t0 = performance.now(); for (let i = 0; i < 30; i++) { s[0].value = names[i % names.length]; s[0].dispatchEvent(new Event('change')); } const t = (performance.now() - t0) / 30; s[0].value = 'Cadmium Red Pale Hue'; s[0].dispatchEvent(new Event('change')); return t; });
+    ok(ms < 40, 'a redraw takes a few milliseconds (average ' + ms.toFixed(1) + ' ms over 30 menu changes)', ms);
   }
 
   section('brightness menu');
@@ -288,6 +319,7 @@ const picture = (w, h) => (x, y) => {
   section('layout on a phone');
   {
     await page.setViewport({ width: 375, height: 800, isMobile: true, hasTouch: true });
+    ok((await visible('#wheelFig')) && !(await visible('#results')) && (await box('#wheelFig')).top >= (await box('#inputs')).bottom - 1, 'on a phone the wheel is there from the start, under the inputs');
     await upload(small); await click(); await waitDone(); // (changing the viewport type reloads the page, so apply again)
     ok((await visible('#results')) && (await visible('#wheelFig')), 'results shown on the phone layout');
     const m = await ev(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, wheel: document.getElementById('wheelCanvas').getBoundingClientRect().width, out: document.getElementById('outCanvas').getBoundingClientRect().width }));

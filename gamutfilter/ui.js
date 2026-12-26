@@ -1,6 +1,6 @@
 // Page controller of gamutfilter.html: inputs -> selection (plain data) -> pipeline -> results. DOM only; the work is done by
-// PM.gf.sources / imageio / engine / wheel. Results always describe the selection that was applied: a menu changed afterwards does
-// not touch them until the next click.
+// PM.gf.sources / imageio / engine / wheel. The Original/Output images always describe the selection that was applied (a menu
+// changed afterwards does not touch them until the next click); the colour wheel is a live view of the current menus.
 (function () {
   const PM = (window.PM = window.PM || {});
   const gf = (PM.gf = PM.gf || {});
@@ -37,6 +37,22 @@
     toneSel.value = cfg.toneMode;
     if (fatal) { say(fatal); applyBtn.disabled = true; }
 
+    // The wheel is a live view of the CURRENT menus (the images below describe the applied selection).
+    function drawWheel() {
+      if (fatal) return;
+      const primaries = slots.map((sl) => catalog.find((c) => c.id === sl.getPick())).filter(Boolean).map((c) => ({ name: c.name, hex: c.hex }));
+      if (primaries.length !== cfg.primaryCount) return;
+      const picked = slots.map((sl) => sl.getPick());
+      const others = catalog.filter((c) => picked.indexOf(c.id) < 0).map((c) => ({ name: c.name, hex: c.hex })); // every colour not selected: a dot, no lines
+      const lay = gf.wheel.draw($('wheelCanvas'), primaries, { others });
+      // no caption normally; only a warning when the three colours cover no area of the wheel (a colour twice, or all on one line)
+      $('wheelInfo').textContent = lay.region.degenerate ? 'These colours lie on one line (or on one point) of the wheel, so they cover no area.' : '';
+      $('wheelInfo').hidden = !lay.region.degenerate;
+      state.wheel = lay;
+    }
+    slots.forEach((sl) => sl.onChange(drawWheel));
+    if (fatal) wheelFig.hidden = true; else drawWheel();
+
     function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: $('blackChk').checked }; }
 
     function drawImage(canvas, img) {
@@ -53,7 +69,7 @@
       for (const s of slots) { const p = s.validate(); if (p) { say(p); return; } }
       const sel = selection(), problem = source.validate(sel);
       if (problem) { say(problem); return; }
-      state.busy = true; applyBtn.disabled = true; results.hidden = true; wheelFig.hidden = true;
+      state.busy = true; applyBtn.disabled = true; results.hidden = true;
       try {
         show(0, 'Reading the image...');
         const image = await gf.imageio.loadFile(file);
@@ -79,12 +95,8 @@
           downloadUrl = URL.createObjectURL(blob);
           $('download').href = downloadUrl;
         }, 'image/png');
-        const lay = gf.wheel.draw($('wheelCanvas'), resolved.primaries.map((p) => ({ name: p.name, hex: p.hex })));
-        // no caption for the normal case; only a warning when the three colours cover no area of the wheel
-        $('wheelInfo').textContent = lay.region.degenerate ? 'These three colours lie on one line (or on one point) of the wheel, so they cover no area.' : '';
-        $('wheelInfo').hidden = !lay.region.degenerate;
-        Object.assign(state, { applied: sel, options, image, output: out, gamut, wheel: lay });
-        results.hidden = false; wheelFig.hidden = false;
+        Object.assign(state, { applied: sel, options, image, output: out, gamut });
+        results.hidden = false;
         show(null, '');
       } catch (e) {
         show(null, '');

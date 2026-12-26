@@ -602,6 +602,35 @@ function randomPixels(n, seed) {
       if (lit[o] !== full[0] && lit[o] !== dimmed[0]) partial++;
     }
     ok(partial > 20, 'the triangle edge is anti-aliased', partial);
+    // unselected colours: dots at their own place, labels that make way for each other
+    const pd = W.placeDots([{ name: 'A', hex: '#FF0000' }, { name: 'B', hex: '#FFFF00' }]);
+    ok(pd.length === 2 && close(pd[0].x, 0) && close(pd[0].y, 1) && close(pd[1].x, yellow[0]) && pd[1].name === 'B', 'placeDots puts extra colours where layout() would');
+    ok(W.placeDots([]).length === 0 && W.placeDots([{ name: 'X', hex: '#777777' }])[0].x === 0, 'placeDots: empty list, a grey sits at the centre');
+    const rect = (x, y, fixed) => ({ x, y, w: 100, h: 16, fixed });
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const lab = W.nudgeLabels([rect(10, 100, true), rect(10, 104, false), rect(10, 108, false), rect(300, 100, false)], 400);
+    ok(lab[0].y === 100 && !hits(lab[0], lab[1]) && !hits(lab[0], lab[2]) && !hits(lab[1], lab[2]) && !lab[1].hidden && !lab[2].hidden, 'nudgeLabels: overlapping labels move apart, the fixed one stays');
+    ok(lab[3].y === 100 && !lab[3].hidden, 'nudgeLabels: a label with room is not moved');
+    const jam = W.nudgeLabels([rect(0, 100, true), rect(0, 114, true), rect(0, 128, true), rect(0, 86, true), rect(0, 72, true), rect(0, 58, true), rect(0, 142, true), rect(0, 156, true), rect(0, 170, true), rect(0, 100, false)], 400);
+    ok(jam[9].hidden === true, 'nudgeLabels: a label that cannot be placed is hidden');
+    const edge = W.nudgeLabels([rect(0, 2, false)], 400)[0];
+    ok(edge.y >= 4, 'nudgeLabels: stays inside the canvas', edge.y);
+    // the cached layers a live redraw is composed from
+    const lay1 = W.layerPixels(80, { dim: 0.65 }), lay2 = W.layerPixels(80, { dim: 0.65 });
+    ok(lay1 === lay2, 'layerPixels is cached (the same object comes back)');
+    ok(lay1.lit.join() === W.renderPixels(80, { region: { inside: () => true }, dim: 0.65 }).join() && lay1.dim.join() === W.renderPixels(80, { region: { inside: () => false }, dim: 0.65 }).join(), 'layers = renderPixels with everything lit / everything dimmed');
+    ok(W.layerPixels(80, { dim: 0.3 }) !== lay1 && W.layerPixels(60, { dim: 0.65 }).lit.length === 60 * 60 * 4, 'another dim or size is another layer');
+    // composing the layers inside a triangle equals the direct render (away from the edge)
+    let compose = true;
+    for (let y = 0; y < 80; y += 3) for (let x = 0; x < 80; x += 3) {
+      const xx = ((x + 0.5) / 80) * 2 - 1, yy = 1 - ((y + 0.5) / 80) * 2;
+      const direct = W.renderPixels(80, { region: lay.region, dim: 0.65 }), o = (y * 80 + x) * 4, inTri = lay.region.inside(xx, yy);
+      const src = (inTri ? lay1.lit : lay1.dim);
+      // skip the few pixels within one pixel of an edge (they are blended in the direct render)
+      const near = [0.03, -0.03].some((d) => lay.region.inside(xx + d, yy) !== inTri || lay.region.inside(xx, yy + d) !== inTri);
+      if (!near && (src[o] !== direct[o] || src[o + 1] !== direct[o + 1] || src[o + 2] !== direct[o + 2] || src[o + 3] !== direct[o + 3])) compose = false;
+    }
+    ok(compose, 'picking the lit layer inside the triangle and the dimmed layer outside equals the direct render away from the edge');
     // determinism and pure function
     ok(W.renderPixels(40, { region: lay.region, dim: 0.5 }).join() === W.renderPixels(40, { region: lay.region, dim: 0.5 }).join(), 'renderPixels is deterministic');
   }
