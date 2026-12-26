@@ -39,21 +39,29 @@
     if (!table.occupied) throw new Error('the paints produced no colours');
     gf.apply.prepare(table);
     progress(1);
-    const result = { key, paints: paints.slice(), mixer, metric, table, cached: false, buildMs: gf.util.now() - t0 };
+    const result = { key, paints: paints.slice(), mixer, metric, table, profile: gf.tone.profile(table, o), cached: false, buildMs: gf.util.now() - t0 };
     cache.set(key, result);
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     return result;
   }
 
-  // img: { data (RGBA), width, height }. opts: sliceMs, outsideDE, onProgress(fraction).
-  // Resolves to { data: Uint8ClampedArray, width, height, stats, ms }.
+  // img: { data (RGBA), width, height }. opts: tone (brightness mode name, default config.toneMode; or a ready curve in opts.curve), sliceMs,
+  // differDE, onProgress(fraction), and the tone settings of config.
+  // Resolves to { data: Uint8ClampedArray, width, height, stats, tone: { mode, label, params, identity, text, imageStats }, ms }.
   async function filter(gamut, img, opts) {
     const o = settings(opts), progress = o.onProgress || function () {}, t0 = gf.util.now();
-    const runner = gf.apply.createRunner(gamut.table, gamut.metric, img.data, img.width * img.height, o);
+    const mode = gf.tone.modes.get(o.tone === undefined ? o.toneMode : o.tone);
+    let stats = null, curve = o.curve;
+    if (!curve) {
+      if (mode.name !== 'none') { stats = gf.tone.analyze(img, o); if (!gamut.profile) gamut.profile = gf.tone.profile(gamut.table, o); }
+      curve = mode.fit(stats, gamut.profile, o);
+    }
+    const runner = gf.apply.createRunner(gamut.table, gamut.metric, img.data, img.width * img.height, Object.assign({}, o, { tone: curve }));
     progress(0);
     while (!runner.step(o.sliceMs)) { progress(runner.progress()); await gf.util.yieldNow(); }
     progress(1);
-    return { data: runner.data, width: img.width, height: img.height, stats: runner.stats(), ms: gf.util.now() - t0 };
+    const tone = { mode: curve.mode, label: curve.label, params: curve.params, identity: curve.identity, text: stats ? gf.tone.describe(curve, stats) : '', imageStats: stats && { lo: stats.lo, hi: stats.hi, min: stats.min, max: stats.max, count: stats.count } };
+    return { data: runner.data, width: img.width, height: img.height, stats: runner.stats(), tone, ms: gf.util.now() - t0 };
   }
 
   gf.engine = { build, filter, keyOf, clearCache() { cache.clear(); }, get cacheSize() { return cache.size; } };

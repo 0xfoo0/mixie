@@ -11,7 +11,15 @@
     seed: 20240601,          // the sampling is deterministic for a seed
     metric: 'oklab',         // name in PM.gf.metrics
     sliceMs: 25,             // longest stretch of work before the page gets control back (build and filtering)
-    outsideDE: 0.012,        // a pixel whose output is farther than this (Oklab) from it counts as "not mixable" in the stats
+    differDE: 0.012,         // a pixel whose output is farther than this (Oklab) from the ORIGINAL pixel counts as "differs visibly" in the stats
+    // --- the brightness fit (PLAN.md F12) ---
+    toneMode: 'stretch',      // 'none' | 'compress' | 'stretch'
+    toneRange: 'effective',   // the paints' range the fit aims at: 'effective' (the lightness where a slice has room for hue/chroma) or 'darkest' (the very darkest/lightest colour)
+    toneEffectiveShare: 0.05, // 'effective': a slice counts once its footprint is this share of the widest slice's
+    toneKnee: 0.3,            // 'compress': where the squeeze stops, as a share of the paints' range from each end
+    tonePercentile: 0.5,      // the image's range is its 0.5% .. 99.5% lightness percentiles, so a few stray pixels do not set it
+    toneMinSpan: 0.05,        // 'stretch' leaves an image alone whose range is narrower than this (it would only amplify noise)
+    analysisPixels: 250000,   // the image is measured on a regular grid of about this many pixels
     // --- the input image (see PLAN.md F3b) ---
     maxWidth: 2000,
     maxHeight: 2000,

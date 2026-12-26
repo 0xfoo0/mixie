@@ -16,7 +16,8 @@
     const select = document.createElement('select');
     catalog.forEach((c) => {
       const op = document.createElement('option');
-      op.value = c.id; op.textContent = c.name;
+      const rgb = PM.color.hexToRgb(c.hex);
+      op.value = c.id; op.textContent = c.name + ' (' + rgb.join(', ') + ')';
       select.appendChild(op);
     });
     root.appendChild(title); root.appendChild(swatch); root.appendChild(select);

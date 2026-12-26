@@ -35,13 +35,15 @@
   const CHUNK = 16384; // pixels between looks at the clock
 
   // src: RGBA array of width*height pixels (not modified). Returns { step(budgetMs) -> done, progress(), data, stats() }.
-  // opts: { outsideDE } threshold for the "not mixable" count. Pixels with alpha 0 are copied and not counted.
+  // opts: { tone } a brightness curve from PM.gf.tone (applied to the pixel's lightness before the lookup; the error is still measured against the
+  // ORIGINAL pixel), { differDE } threshold of the "differs visibly" count. Pixels with alpha 0 are copied and not counted.
   function createRunner(table, metric, src, pixelCount, opts) {
     const dst = new Uint8ClampedArray(pixelCount * 4), rgb = table.repRgb, repLab = table.repLab, lookup = table.lookup;
-    const outsideDE = opts && opts.outsideDE !== undefined ? opts.outsideDE : gf.config.outsideDE;
-    const lab = [0, 0, 0], sp = metric.identity ? lab : [0, 0, 0], toSpace = metric.toSpace, identity = !!metric.identity;
+    const differDE = opts && opts.differDE !== undefined ? opts.differDE : gf.config.differDE;
+    const curve = opts && opts.tone && !opts.tone.identity ? opts.tone : null, lut = curve ? curve.lut : null, LN = curve ? curve.lutSize : 0;
+    const lab = [0, 0, 0], adj = [0, 0, 0], sp = metric.identity ? (curve ? adj : lab) : [0, 0, 0], toSpace = metric.toSpace, identity = !!metric.identity;
     let pos = 0, pr = -1, pg = -1, pb = -1, pid = 0, pd = 0;
-    let counted = 0, sum = 0, max = 0, outside = 0;
+    let counted = 0, sum = 0, max = 0, differ = 0;
 
     function step(budgetMs) {
       const t0 = gf.util.now();
@@ -53,13 +55,22 @@
           if (a === 0) { dst[o] = r; dst[o + 1] = g; dst[o + 2] = b; continue; }
           if (r !== pr || g !== pg || b !== pb) { // a run of equal pixels (flat areas) costs nothing
             srgbToOklab(r, g, b, lab);
-            if (!identity) toSpace(lab, sp);
+            let probe = lab;
+            if (curve) { // brightness fit: only the lightness moves
+              let x = lab[0] * LN;
+              x = x < 0 ? 0 : x > LN ? LN : x;
+              let i = x | 0;
+              if (i >= LN) i = LN - 1;
+              adj[0] = lut[i] + (lut[i + 1] - lut[i]) * (x - i); adj[1] = lab[1]; adj[2] = lab[2];
+              probe = adj;
+            }
+            if (!identity) toSpace(probe, sp);
             const id = lookup(sp[0], sp[1], sp[2]);
             const dl = lab[0] - repLab[3 * id], da = lab[1] - repLab[3 * id + 1], db = lab[2] - repLab[3 * id + 2];
             pr = r; pg = g; pb = b; pid = id; pd = Math.sqrt(dl * dl + da * da + db * db);
           }
           dst[o] = rgb[3 * pid]; dst[o + 1] = rgb[3 * pid + 1]; dst[o + 2] = rgb[3 * pid + 2];
-          counted++; sum += pd; if (pd > max) max = pd; if (pd > outsideDE) outside++;
+          counted++; sum += pd; if (pd > max) max = pd; if (pd > differDE) differ++;
         }
         if (gf.util.now() - t0 >= budgetMs) break;
       }
@@ -67,8 +78,9 @@
     }
     return {
       step, data: dst, progress: () => (pixelCount ? pos / pixelCount : 1),
-      // error is the Oklab distance between each pixel and its output colour (the output's exact colour, before rounding to bytes)
-      stats: () => ({ pixels: counted, meanError: counted ? sum / counted : 0, maxError: max, outside, outsideShare: counted ? outside / counted : 0, outsideDE }),
+      // error = Oklab distance between each ORIGINAL pixel and its output colour (the output's exact colour, before rounding to bytes);
+      // differ = how many pixels are farther than differDE from the original (a brightness fit moves pixels on purpose)
+      stats: () => ({ pixels: counted, meanError: counted ? sum / counted : 0, maxError: max, differ, differShare: counted ? differ / counted : 0, differDE }),
     };
   }
 

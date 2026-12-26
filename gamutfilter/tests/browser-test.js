@@ -68,6 +68,10 @@ const picture = (w, h) => (x, y) => {
     const sels = await ev(() => Array.from(document.querySelectorAll('#slots select')).map((s) => Array.from(s.options).map((o) => o.textContent)));
     ok(sels.length === 3, 'three colour menus', sels.length);
     ok(sels.every((o) => o.length === 6 && !o.some((n) => /white|black/i.test(n))), 'each lists the six colours, no white or black', sels[0]);
+    const hexed = await ev(() => Array.from(document.querySelectorAll('#slots select')[0].options).map((o) => [o.value, o.textContent]));
+    ok(hexed.every(([id, text]) => /^.+ \(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(text) && text.startsWith(id)) && hexed.some((o) => o[1] === 'Lemon Yellow Hue (255, 245, 115)') && hexed.some((o) => o[1] === 'Ultramarine (25, 0, 89)'), 'each menu entry shows the name and the colour as (R, G, B), e.g. Lemon Yellow Hue (255, 245, 115)', hexed.map((o) => o[1]));
+    const fit = await ev(() => { const col = document.getElementById('inputs').getBoundingClientRect(); return Array.from(document.querySelectorAll('#slots select')).every((s) => s.getBoundingClientRect().right <= col.right + 0.5); });
+    ok(fit, 'the longer entries do not push the menus out of the input column');
     const vals = await ev(() => Array.from(document.querySelectorAll('#slots select')).map((s) => s.value));
     ok(vals.join('|') === 'Cadmium Red Pale Hue|Hansa Yellow|Ultramarine', 'defaults', vals);
     const sw = await ev(() => Array.from(document.querySelectorAll('.swatch')).map((e) => getComputedStyle(e).backgroundColor));
@@ -229,6 +233,32 @@ const picture = (w, h) => (x, y) => {
     await click(); await waitDone();
     ok(await ev(() => PM.gf.ui.state.gamut.mixer.n === 5 && PM.gf.ui.state.gamut.cached === true), 'switching back finds the first table still cached');
     ok(errors.length === 0, 'no errors so far', errors);
+  }
+
+  section('brightness menu');
+  {
+    const opts = await ev(() => Array.from(document.querySelectorAll('#toneSel option')).map((o) => [o.value, o.textContent]));
+    ok(opts.map((o) => o[0]).join() === 'none,compress,stretch' && opts.map((o) => o[1]).join('|') === "Closest colour only|Keep shadows and highlights|Use the paints' full range", 'the menu offers the three modes, one choice', opts);
+    ok(await ev(() => document.getElementById('toneSel').value === 'stretch' && document.getElementById('toneSel').tagName === 'SELECT'), 'a drop-down, defaulting to the full range (stretch)');
+    const [sel, col, lab] = await Promise.all(['#toneSel', '#inputs', '#blackChk'].map(box));
+    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.top > lab.bottom - 1 && sel.bottom <= (await box('#file')).top, 'it sits in the input column, below "Include black", above the file input', [sel, col]);
+    ok(await ev(() => PM.gf.ui.state.options.tone === 'stretch'), 'the applied options record the mode');
+    ok(/Brightness/.test(await ev(() => document.getElementById('stats').textContent)), 'the stats line says what the brightness fit did');
+    // a grey ramp through a light trio without black: the shadows collapse unless the fit is on
+    const ramp = writePng(path.join(TMP, 'ramp.png'), 256, 8, (x) => [x, x, x]);
+    await upload(ramp);
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Alizarin Crimson Hue', 'Lemon Yellow Hue', 'Cerulean Blue Hue'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackChk'); b.checked = false; });
+    const run = async (mode) => { await ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); }, mode); await click(); await waitDone(); return ev(() => { const d = PM.gf.ui.state.output.data, st = PM.gf.ui.state; const distinct = (a, b) => new Set(Array.from({ length: b - a }, (_, i) => Array.from(d.slice(4 * (a + i), 4 * (a + i) + 3)).join())).size; const m = {}; let best = 0; for (let i = 0; i < 256; i++) { const k = Array.from(d.slice(4 * i, 4 * i + 3)).join(); m[k] = (m[k] || 0) + 1; best = Math.max(best, m[k]); } return { dark: distinct(0, 26), plateau: best / 256, tone: st.output.tone.mode, opt: st.options.tone, text: document.getElementById('stats').textContent, data: Array.from(d) }; }); };
+    const none = await run('none'), cmp = await run('compress'), str = await run('stretch');
+    ok(none.opt === 'none' && cmp.opt === 'compress' && str.opt === 'stretch' && none.tone === 'none' && str.tone === 'stretch', 'the chosen mode is what runs');
+    ok(none.plateau > 0.25 && str.plateau < 0.07 && cmp.plateau < none.plateau, 'a third of the ramp collapses to one colour without the fit, far less with it', [none.plateau, cmp.plateau, str.plateau]);
+    ok(none.dark <= 2 && str.dark >= 4 && cmp.dark > none.dark, 'the darkest tenth of the ramp keeps several colours with the fit', [none.dark, cmp.dark, str.dark]);
+    ok(none.data.join() !== str.data.join() && !/Brightness/.test(none.text) && /Brightness fitted/.test(str.text), '"Closest colour only" differs from the full-range output and says nothing about brightness', none.text);
+    const direct = await ev(async () => Array.from((await PM.gf.engine.filter(PM.gf.ui.state.gamut, PM.gf.ui.state.image, { tone: 'none' })).data));
+    ok(direct.join() === none.data.join(), '"Closest colour only" reproduces the plain nearest-colour filter exactly');
+    ok(/differ visibly from the original/.test(str.text) && !/cannot mix/.test(str.text), 'the stats are worded against the original, no claim about mixability', str.text);
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); document.getElementById('blackChk').checked = true; document.getElementById('toneSel').value = 'stretch'; });
+    ok(errors.length === 0, 'no errors', errors);
   }
 
   section('downsampling in the page');

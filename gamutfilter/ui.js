@@ -32,6 +32,9 @@
       $('slots').appendChild(slot.element);
     }
     $('blackChk').checked = cfg.defaultBlack;
+    const toneSel = $('toneSel');
+    gf.tone.modes.list().forEach((m) => { const op = document.createElement('option'); op.value = m.name; op.textContent = m.label; toneSel.appendChild(op); });
+    toneSel.value = cfg.toneMode;
     if (fatal) { say(fatal); applyBtn.disabled = true; }
 
     function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: $('blackChk').checked }; }
@@ -58,7 +61,8 @@
         show(0, 'Preparing the paints...');
         const gamut = await gf.engine.build(resolved.paints, { onProgress: (f) => show(f, 'Preparing the paints... ' + Math.round(f * 100) + '%') });
         show(0, 'Filtering...');
-        const out = await gf.engine.filter(gamut, image, { onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
+        const options = { tone: toneSel.value };
+        const out = await gf.engine.filter(gamut, image, { tone: options.tone, onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
 
         drawImage($('origCanvas'), image);
         drawImage($('outCanvas'), out);
@@ -66,8 +70,8 @@
           (image.scaled ? ' (reduced from ' + image.sourceWidth + ' x ' + image.sourceHeight + '; this reduced image is what was filtered)' : '');
         const st = out.stats;
         $('stats').textContent = 'Average error ' + st.meanError.toFixed(3) + ', largest ' + st.maxError.toFixed(3) +
-          ' (Oklab distance; about 0.02 is just visible). ' + pct(st.outsideShare) + ' of the pixels are colours these paints cannot mix (more than ' +
-          st.outsideDE + ' away), shown as the closest mixable colour.';
+          ' (Oklab distance from the original; about 0.02 is just visible). ' + pct(st.differShare) + ' of the pixels differ visibly from the original (more than ' +
+          st.differDE + '). ' + out.tone.text;
         if (downloadUrl) URL.revokeObjectURL(downloadUrl);
         $('download').removeAttribute('href');
         $('outCanvas').toBlob((blob) => {
@@ -79,7 +83,7 @@
         // no caption for the normal case; only a warning when the three colours cover no area of the wheel
         $('wheelInfo').textContent = lay.region.degenerate ? 'These three colours lie on one line (or on one point) of the wheel, so they cover no area.' : '';
         $('wheelInfo').hidden = !lay.region.degenerate;
-        Object.assign(state, { applied: sel, image, output: out, gamut, wheel: lay });
+        Object.assign(state, { applied: sel, options, image, output: out, gamut, wheel: lay });
         results.hidden = false; wheelFig.hidden = false;
         show(null, '');
       } catch (e) {
