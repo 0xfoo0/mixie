@@ -1,0 +1,66 @@
+// Where the colours come from. A source is  { name, status(), catalog(), validate(selection), resolve(selection) }:
+//   status()    -> '' when usable, else a sentence for the page
+//   catalog()   -> [{ id, name, hex }] the colours a menu may offer
+//   validate(s) -> '' or the reason the selection cannot be used
+//   resolve(s)  -> Promise<{ paints, primaries, white, black }>: paints = [primaries..., white, black?] as { name, hex, scatter, role }.
+//                  Every returned hex has a spectrum in PM.SPECTRA.KS (the mixer reads it from there). A source that has to compute
+//                  spectra (custom colours, later) registers them into that table before resolving: js/mix.js needs no change.
+// A selection is plain data: { source: 'presets', primaries: [id, id, id], black: true }. Nothing downstream sees menus.
+// The v1 source 'presets' offers the individual colours of presets.js (PM.paletteColors, from js/palette.js); colour *sets* (PM.GROUPS) are ignored.
+(function () {
+  const PM = (window.PM = window.PM || {});
+  const gf = (PM.gf = PM.gf || {});
+  const registry = {};
+
+  const hasSpectrum = (hex) => !!(PM.SPECTRA && PM.SPECTRA.KS && PM.SPECTRA.KS[hex]);
+  const all = () => (Array.isArray(PM.paletteColors) ? PM.paletteColors : []);
+  const role = (r) => all().find((p) => p.role === r) || null;
+
+  const presets = {
+    name: 'presets',
+    status() {
+      if (!all().length) return 'presets.js has no usable colours (see the browser console, F12).';
+      const white = role('white');
+      if (!white) return 'presets.js needs one colour with role: \'white\'.';
+      if (!hasSpectrum(white.hex)) return 'The white has no spectrum: run  node tools/build-spectra.js';
+      if (this.catalog().length < gf.config.primaryCount) return 'presets.js needs at least ' + gf.config.primaryCount + ' colours (besides white and black) that have a spectrum.';
+      return '';
+    },
+    catalog() { return all().filter((p) => !p.role && hasSpectrum(p.hex)).map((p) => ({ id: p.name, name: p.name, hex: p.hex })); },
+    validate(sel) {
+      const need = gf.config.primaryCount;
+      if (!sel || !Array.isArray(sel.primaries) || sel.primaries.length !== need) return 'Pick ' + need + ' colours.';
+      const cat = this.catalog(), picked = [];
+      for (const id of sel.primaries) {
+        const c = cat.find((x) => x.id === id);
+        if (!c) return 'The colour "' + id + '" is not available.';
+        picked.push(c);
+      }
+      for (let i = 0; i < picked.length; i++) {
+        for (let j = i + 1; j < picked.length; j++) {
+          if (picked[i].id === picked[j].id || picked[i].hex === picked[j].hex) return 'Pick ' + need + ' different colours (' + picked[i].name + ' is chosen twice).';
+        }
+      }
+      const white = role('white');
+      if (!white || !hasSpectrum(white.hex)) return 'The white is not available.';
+      if (sel.black && !(role('black') && hasSpectrum(role('black').hex))) return 'The black is not available.';
+      return '';
+    },
+    async resolve(sel) {
+      const problem = this.validate(sel);
+      if (problem) throw new Error(problem);
+      const byName = (n) => all().find((p) => p.name === n);
+      const mk = (p, r) => ({ name: p.name, hex: p.hex, scatter: p.scatter, role: r });
+      const primaries = sel.primaries.map((id) => mk(byName(id), ''));
+      const white = mk(role('white'), 'white'), black = sel.black ? mk(role('black'), 'black') : null;
+      return { paints: primaries.concat([white], black ? [black] : []), primaries, white, black };
+    },
+  };
+
+  gf.sources = {
+    register(src) { registry[src.name] = src; return src; },
+    get(name) { if (!registry[name]) throw new Error('unknown colour source "' + name + '"'); return registry[name]; },
+    names: () => Object.keys(registry),
+  };
+  gf.sources.register(presets);
+})();

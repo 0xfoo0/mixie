@@ -1,0 +1,43 @@
+// Settings and tiny shared helpers of the filter tool (gamutfilter.html). Everything of the filter tool lives under PM.gf; nothing
+// here touches the mixing tool's objects. Settings are read when a build/filter starts, so tests may override them per call.
+(function () {
+  const PM = (window.PM = window.PM || {});
+  const gf = (PM.gf = PM.gf || {});
+
+  gf.config = {
+    // --- the gamut table (see PLAN.md F2) ---
+    voxel: 0.01,             // voxel size in the metric's search space (Oklab units); 0.005 is finer, 4x the samples
+    randomSamples: 700000,   // random mixes on top of the skeleton of all faces of the weight simplex
+    seed: 20240601,          // the sampling is deterministic for a seed
+    metric: 'oklab',         // name in PM.gf.metrics
+    sliceMs: 25,             // longest stretch of work before the page gets control back (build and filtering)
+    outsideDE: 0.012,        // a pixel whose output is farther than this (Oklab) from it counts as "not mixable" in the stats
+    // --- the input image (see PLAN.md F3b) ---
+    maxWidth: 2000,
+    maxHeight: 2000,
+    maxSourcePixels: 100000000, // a bigger picture is refused instead of decoded
+    downsampleLinear: true,  // average in linear light (correct colour mean); false = average the sRGB numbers like most image tools
+    // --- the page ---
+    primaryCount: 3,
+    defaultPicks: ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'], // by name; missing ones are replaced by the first unused colours
+    defaultBlack: true,
+    wheelSize: 360,          // diameter in CSS pixels
+    wheelDim: 0.65,          // how far toward the background the part outside the triangle is faded (0 = not at all, 1 = invisible)
+  };
+
+  gf.util = {
+    now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); },
+    yieldNow() { return new Promise((resolve) => setTimeout(resolve, 0)); },
+    // mulberry32: small seeded generator, () => [0, 1)
+    seeded(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    },
+  };
+})();

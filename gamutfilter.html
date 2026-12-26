@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gamut filter</title>
+  <link rel="stylesheet" href="gamutfilter/gamutfilter.css">
+</head>
+<body>
+  <main>
+    <h1>Gamut filter</h1>
+    <p class="lead">Pick three paints and an image. The result uses only colours that these paints (plus white, and black if ticked) can mix, as close to the original as possible. Everything runs in your browser; the image never leaves it.</p>
+
+    <div class="top">
+      <section id="inputs" aria-label="Inputs">
+        <div id="slots" class="slots"></div>
+        <label class="check"><input type="checkbox" id="blackChk"> Include black</label>
+        <div class="field">
+          <label for="file">Image</label>
+          <input type="file" id="file" accept="image/*">
+        </div>
+        <div class="actions">
+          <button type="button" id="applyBtn">Apply Gamut Filter</button>
+          <progress id="progress" max="1" value="0" hidden></progress>
+          <span id="status" role="status"></span>
+        </div>
+        <p id="message" class="message" role="alert" hidden></p>
+      </section>
+      <figure id="wheelFig" hidden>
+        <canvas id="wheelCanvas" aria-label="Colour wheel with the three primaries"></canvas>
+        <figcaption id="wheelInfo" hidden></figcaption>
+      </figure>
+    </div>
+
+    <section id="results" aria-label="Results" hidden>
+      <div class="pair">
+        <figure id="origFig">
+          <h2>Original</h2>
+          <canvas id="origCanvas" aria-label="Original image"></canvas>
+          <figcaption id="origInfo"></figcaption>
+        </figure>
+        <figure id="outFig">
+          <h2>Output</h2>
+          <canvas id="outCanvas" aria-label="Filtered image"></canvas>
+          <figcaption><span id="stats"></span> <a id="download" download="gamut-filtered.png">Download PNG</a></figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <!-- classic scripts, no modules, so this works from file://. The first five are the mixing tool's own files, used as they are. -->
+  <script src="js/spectra.js"></script>
+  <script src="js/color.js"></script>
+  <script src="js/mix.js"></script>
+  <script src="presets.js"></script>
+  <script src="js/palette.js"></script>
+  <script src="gamutfilter/config.js"></script>
+  <script src="gamutfilter/colorsource.js"></script>
+  <script src="gamutfilter/metric.js"></script>
+  <script src="gamutfilter/sampler.js"></script>
+  <script src="gamutfilter/nearest.js"></script>
+  <script src="gamutfilter/apply.js"></script>
+  <script src="gamutfilter/engine.js"></script>
+  <script src="gamutfilter/downsample.js"></script>
+  <script src="gamutfilter/wheel.js"></script>
+  <script src="gamutfilter/imageio.js"></script>
+  <script src="gamutfilter/inputs.js"></script>
+  <script src="gamutfilter/ui.js"></script>
+</body>
+</html>

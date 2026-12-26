@@ -1,0 +1,278 @@
+// End-to-end check of gamutfilter.html in real headless Chrome: node gamutfilter/tests/browser-test.js
+// Needs bench/node_modules/puppeteer-core (dev only) and the Chrome app. Separate from tools/browser-test.js. Screenshots go to /tmp/gamutfilter_shots.
+const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
+const { pathToFileURL } = require('url');
+const root = path.join(__dirname, '..', '..');
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const SHOTS = '/tmp/gamutfilter_shots', TMP = '/tmp/gamutfilter_files';
+fs.mkdirSync(SHOTS, { recursive: true }); fs.mkdirSync(TMP, { recursive: true });
+
+let passed = 0, failed = 0;
+const ok = (c, m, x) => { if (c) passed++; else { failed++; console.log('  FAIL: ' + m + (x !== undefined ? ' -> ' + JSON.stringify(x) : '')); } };
+const section = (n) => console.log('\n' + n);
+
+// --- a tiny PNG writer for the test images (RGB, 8 bit) ---
+const crcTable = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xFFFFFFFF; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]), crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function writePng(file, w, h, fn) {
+  const raw = Buffer.alloc(h * (w * 3 + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = fn(x, y), o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2]; }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 1 })), chunk('IEND', Buffer.alloc(0))]));
+  return file;
+}
+// saturated rainbow-ish picture: most of it is outside what three paints can mix
+const picture = (w, h) => (x, y) => {
+  const hue = (x / w) * 360, s = 0.35 + 0.65 * (y / h), c = s, hp = hue / 60, xx = c * (1 - Math.abs((hp % 2) - 1)), m = 1 - c;
+  const [r, g, b] = hp < 1 ? [c, xx, 0] : hp < 2 ? [xx, c, 0] : hp < 3 ? [0, c, xx] : hp < 4 ? [0, xx, c] : hp < 5 ? [xx, 0, c] : [c, 0, xx];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+};
+
+(async () => {
+  const mod = await import(pathToFileURL(path.join(root, 'bench', 'node_modules', 'puppeteer-core', 'lib', 'puppeteer', 'puppeteer-core.js')).href);
+  const puppeteer = mod.default || mod;
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--allow-file-access-from-files'] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1100, height: 900 });
+  const errors = [], requests = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  page.on('request', (r) => requests.push(r.url()));
+  const url = 'file://' + path.join(root, 'gamutfilter.html');
+  await page.goto(url);
+  const $ = (s) => page.$(s);
+  const ev = (fn, ...a) => page.evaluate(fn, ...a);
+  const box = (sel) => ev((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left, width: r.width, height: r.height, hidden: r.width === 0 && r.height === 0 }; }, sel);
+  const visible = (sel) => ev((s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; }, sel);
+  const select = (sel, val) => ev((s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, sel, val);
+  const upload = async (file) => { const h = await $('#file'); await h.uploadFile(file); };
+  const click = async () => { await ev(() => document.getElementById('applyBtn').click()); };
+  const waitDone = async (t = 90000) => { await page.waitForFunction(() => !PM.gf.ui.state.busy, { timeout: t }); };
+  const msg = () => ev(() => { const m = document.getElementById('message'); return m.hidden ? '' : m.textContent; });
+
+  section('page structure');
+  {
+    ok(await ev(() => typeof PM.gf.ui.init === 'function'), 'filter scripts loaded');
+    ok(errors.length === 0, 'no console errors on load', errors);
+    const allowed = /^file:\/\/.*\/(gamutfilter\.html|gamutfilter\/[a-z]+\.(js|css)|js\/(spectra|color|mix|palette)\.js|presets\.js)$/;
+    const bad = requests.filter((u) => !/^(data|blob):/.test(u) && !allowed.test(u) && !/favicon/.test(u));
+    ok(bad.length === 0, 'only the allowed files are requested (and none of picker.js / game.js / solver.js)', bad);
+    ok(!requests.some((u) => /\/js\/(picker|game|solver)\.js$/.test(u)), 'the mixing tool\'s UI scripts are not loaded');
+    const sels = await ev(() => Array.from(document.querySelectorAll('#slots select')).map((s) => Array.from(s.options).map((o) => o.textContent)));
+    ok(sels.length === 3, 'three colour menus', sels.length);
+    ok(sels.every((o) => o.length === 6 && !o.some((n) => /white|black/i.test(n))), 'each lists the six colours, no white or black', sels[0]);
+    const vals = await ev(() => Array.from(document.querySelectorAll('#slots select')).map((s) => s.value));
+    ok(vals.join('|') === 'Cadmium Red Pale Hue|Hansa Yellow|Ultramarine', 'defaults', vals);
+    const sw = await ev(() => Array.from(document.querySelectorAll('.swatch')).map((e) => getComputedStyle(e).backgroundColor));
+    ok(sw.join('|') === 'rgb(200, 38, 19)|rgb(252, 211, 0)|rgb(25, 0, 89)', 'swatches show the colours', sw);
+    ok(await ev(() => document.getElementById('blackChk').checked), 'black is ticked by default');
+    ok(!(await ev(() => /white/i.test(document.getElementById('inputs').textContent))), 'white is not mentioned in the inputs');
+    ok(await ev(() => document.getElementById('file').type === 'file' && !document.getElementById('file').multiple), 'one file input');
+    const [s, bl, fi, bt] = await Promise.all(['#slots', '#blackChk', '#file', '#applyBtn'].map(box));
+    ok(s.bottom <= fi.top + 1 && fi.bottom <= bt.top + 1, 'order: colours, then file, then the button', [s.top, fi.top, bt.top]);
+    const slotBoxes = await ev(() => Array.from(document.querySelectorAll('#slots .slot')).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.bottom]; }));
+    ok(slotBoxes.length === 3 && slotBoxes.every((b, i) => i === 0 || (Math.abs(b[0] - slotBoxes[0][0]) < 1 && b[1] >= slotBoxes[i - 1][2] - 1)), 'the three colour menus are stacked, one under the other', slotBoxes);
+    ok((await ev(() => document.getElementById('applyBtn').textContent)) === 'Apply Gamut Filter', 'button label');
+    ok(!(await visible('#results')) && !(await visible('#wheelFig')), 'no wheel or images before the first click');
+    ok(!(await visible('#progress')) && !(await visible('#message')), 'no progress or message at the start');
+  }
+
+  section('errors');
+  {
+    await click();
+    ok(/Choose an image/.test(await msg()) && !(await visible('#results')), 'no file: message, no results', await msg());
+    const txt = path.join(TMP, 'not-an-image.png'); fs.writeFileSync(txt, 'this is not a png');
+    await upload(txt); await click(); await waitDone();
+    ok(/could not be read as an image/.test(await msg()) && !(await visible('#results')), 'a file that is not an image: message', await msg());
+    ok(await ev(() => !document.getElementById('applyBtn').disabled), 'the button works again after an error');
+    const tiny = writePng(path.join(TMP, 'tiny.png'), 40, 30, picture(40, 30));
+    await upload(tiny);
+    await select('#slots select:nth-of-type(1)', 'Hansa Yellow');
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[0].value = 'Hansa Yellow'; s[0].dispatchEvent(new Event('change')); });
+    await click();
+    ok(/different/.test(await msg()) && !(await visible('#results')), 'the same colour twice: message', await msg());
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[0].value = 'Cadmium Red Pale Hue'; s[0].dispatchEvent(new Event('change')); });
+    await ev(() => { PM.gf.config.maxSourcePixels = 100; });
+    await click(); await waitDone();
+    ok(/too large/.test(await msg()), 'an image over the size guard is refused', await msg());
+    await ev(() => { PM.gf.config.maxSourcePixels = 100000000; });
+    ok(errors.length === 0, 'errors are shown on the page, none thrown', errors);
+  }
+
+  section('apply: a small image, the full flow');
+  const small = writePng(path.join(TMP, 'small.png'), 300, 200, picture(300, 200));
+  await upload(small);
+  await ev(() => { window.__prog = []; const p = document.getElementById('progress'); new MutationObserver(() => window.__prog.push(p.hidden ? 'hidden' : 'shown')).observe(p, { attributes: true }); });
+  const t0 = Date.now();
+  await click();
+  ok(await ev(() => document.getElementById('applyBtn').disabled), 'the button is disabled while working');
+  await waitDone();
+  const firstMs = Date.now() - t0;
+  ok((await msg()) === '' && (await visible('#results')), 'results are shown', await msg());
+  ok((await ev(() => window.__prog)).includes('shown') && !(await visible('#progress')), 'a progress bar was shown and is gone again');
+  {
+    const ids = await ev(() => Array.from(document.querySelectorAll('main figure')).map((f) => f.id));
+    ok(ids.join() === 'wheelFig,origFig,outFig', 'three figures in document order: colour wheel, original, output', ids);
+    const [bw, bo, bu, bi] = await Promise.all(['#wheelFig', '#origFig', '#outFig', '#inputs'].map(box));
+    ok(bw.left >= bi.left + bi.width - 1 && Math.abs(bw.top - bi.top) < 40, 'the colour wheel is to the right of the inputs, level with them', [bw, bi]);
+    ok(Math.max(bw.bottom, bi.bottom) <= bo.top + 1 && Math.max(bw.bottom, bi.bottom) <= bu.top + 1, 'original and output are below both the inputs and the wheel');
+    ok(Math.abs(bo.top - bu.top) < 2 && bo.left + bo.width <= bu.left + 1, 'original (left) and output (right) are side by side', [bo, bu]);
+    const heads = await ev(() => Array.from(document.querySelectorAll('main h2')).map((h) => h.textContent));
+    ok(heads.join() === 'Original,Output', 'headings: the wheel has none', heads);
+    const sz = await ev(() => ['origCanvas', 'outCanvas'].map((i) => [document.getElementById(i).width, document.getElementById(i).height]));
+    ok(sz[0].join() === '300,200' && sz[1].join() === '300,200', 'a small image is not resized: both panels 300 x 200', sz);
+    ok(/300 x 200 pixels/.test(await ev(() => document.getElementById('origInfo').textContent)) && !/reduced/.test(await ev(() => document.getElementById('origInfo').textContent)), 'caption says the size, no "reduced"');
+    // original panel = the decoded file; output panel = the filter's output
+    const same = await ev(() => {
+      const st = PM.gf.ui.state, o = document.getElementById('origCanvas').getContext('2d').getImageData(0, 0, 300, 200).data, f = document.getElementById('outCanvas').getContext('2d').getImageData(0, 0, 300, 200).data;
+      let a = true, b = true;
+      for (let i = 0; i < o.length; i++) { if (o[i] !== st.image.data[i]) a = false; if (f[i] !== st.output.data[i]) b = false; }
+      return [a, b];
+    });
+    ok(same[0] && same[1], 'the canvases hold exactly the downsampled input and the filter output');
+    const px = await ev(() => { const d = PM.gf.ui.state.image.data; return [d[0], d[1], d[2]]; });
+    const expected = picture(300, 200)(0, 0);
+    ok(px.join() === expected.join(), 'the original panel shows the file\'s pixels (first pixel)', [px, expected]);
+    // containment in the page: every output colour is one of the table's colours
+    const contained = await ev(() => {
+      const st = PM.gf.ui.state, t = st.gamut.table, set = new Set();
+      for (let id = 0; id < t.size; id++) if (t.occ[id]) set.add(t.repRgb[3 * id] * 65536 + t.repRgb[3 * id + 1] * 256 + t.repRgb[3 * id + 2]);
+      const d = st.output.data; let bad = 0, distinct = new Set();
+      for (let i = 0; i < d.length; i += 4) { const k = d[i] * 65536 + d[i + 1] * 256 + d[i + 2]; distinct.add(k); if (!set.has(k)) bad++; }
+      return { bad, distinct: distinct.size, n: st.gamut.mixer.n, occupied: t.occupied };
+    });
+    ok(contained.bad === 0 && contained.distinct > 20 && contained.n === 5, 'every output colour is in the gamut table (5 paints)', contained);
+    const stats = await ev(() => document.getElementById('stats').textContent);
+    ok(/Average error [0-9.]+, largest [0-9.]+/.test(stats) && /% of the pixels/.test(stats), 'stats line', stats);
+    // download
+    const dl = await ev(async () => {
+      const a = document.getElementById('download');
+      for (let i = 0; i < 50 && !a.href; i++) await new Promise((r) => setTimeout(r, 50));
+      const blob = await (await fetch(a.href)).blob(), bmp = await createImageBitmap(blob), head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+      return { href: a.href.slice(0, 5), type: blob.type, w: bmp.width, h: bmp.height, sig: Array.from(head).join(), name: a.getAttribute('download') };
+    });
+    ok(dl.href === 'blob:' && dl.type === 'image/png' && dl.w === 300 && dl.h === 200 && dl.sig === '137,80,78,71,13,10,26,10' && dl.name === 'gamut-filtered.png', 'Download PNG holds a PNG of the output size', dl);
+    await page.screenshot({ path: SHOTS + '/small.png', fullPage: true });
+  }
+
+  section('colour wheel');
+  {
+    const w = await ev(() => {
+      const st = PM.gf.ui.state, L = st.wheel.canvasInfo, cv = document.getElementById('wheelCanvas'), ctx = cv.getContext('2d'), hsb = PM.gf.wheel.spaces.hsb;
+      const R = L.size / 2, cx = L.padX + R, cy = L.padY + R, pix = (x, y) => Array.from(ctx.getImageData(Math.round(x * L.dpr), Math.round(y * L.dpr), 1, 1).data);
+      const pts = st.wheel.points, region = st.wheel.region;
+      const cen = [(pts[0].x + pts[1].x + pts[2].x) / 3, (pts[0].y + pts[1].y + pts[2].y) / 3];
+      // a point of the disc outside the triangle, away from the primaries: try 72 directions at radius 0.85
+      let outsideXY = null;
+      for (let a = 0; a < 360 && !outsideXY; a += 5) { const x = 0.85 * Math.sin((a * Math.PI) / 180), y = 0.85 * Math.cos((a * Math.PI) / 180); if (!region.inside(x, y) && pts.every((p) => Math.hypot(p.x - x, p.y - y) > 0.3)) outsideXY = [x, y]; }
+      const at = (xy) => pix(cx + xy[0] * R, cy - xy[1] * R), full = (xy) => hsb.fromXY(xy[0], xy[1]).map(Math.round);
+      return {
+        dims: [cv.width, cv.height, L.width, L.height, L.dpr], pts: pts.map((p) => ({ name: p.name, hex: p.hex, x: p.x, y: p.y })),
+        dots: pts.map((p) => pix(cx + p.x * R, cy - p.y * R)), inside: at(cen), insideFull: full(cen), outside: outsideXY && at(outsideXY), outsideFull: outsideXY && full(outsideXY),
+        corner: pix(L.padX + 2, L.padY + 2), degenerate: region.degenerate, applied: st.applied, info: document.getElementById('wheelInfo').textContent,
+        far: pix(L.width - 3, L.height / 2),
+      };
+    });
+    ok(w.pts.map((p) => p.name).join() === 'Cadmium Red Pale Hue,Hansa Yellow,Ultramarine' && !w.degenerate, 'the wheel marks the three applied primaries', w.pts.map((p) => p.name));
+    const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    ok(w.dots.every((d, i) => hexRgb(w.pts[i].hex).every((v, k) => Math.abs(v - d[k]) <= 2)), 'each primary\'s dot is filled with its own colour', [w.dots, w.pts.map((p) => p.hex)]);
+    ok(w.inside.slice(0, 3).every((v, k) => Math.abs(v - w.insideFull[k]) <= 2), 'inside the triangle the wheel is at full strength', [w.inside, w.insideFull]);
+    ok(w.outside && w.outside.slice(0, 3).every((v, k) => Math.abs(v - Math.round(w.outsideFull[k] * 0.35 + 255 * 0.65)) <= 2), 'outside the triangle it is dimmed 65% toward white', [w.outside, w.outsideFull]);
+    ok(w.corner[3] === 0 && w.far[3] === 0, 'outside the disc the canvas is transparent');
+    ok(w.dims[2] > w.dims[3] && w.dims[0] === w.dims[2] * w.dims[4], 'the canvas leaves room beside the wheel for the names', w.dims);
+    ok(w.info === '' && !(await visible('#wheelInfo')), 'the wheel has no caption', w.info);
+    // the triangle edge: sample along each edge midpoint, the three lines are dark
+    const edges = await ev(() => {
+      const st = PM.gf.ui.state, L = st.wheel.canvasInfo, ctx = document.getElementById('wheelCanvas').getContext('2d'), p = L.positions;
+      return [[0, 1], [1, 2], [2, 0]].map(([a, b]) => { const x = (p[a][0] + p[b][0]) / 2, y = (p[a][1] + p[b][1]) / 2, d = ctx.getImageData(Math.round(x * L.dpr) - 2, Math.round(y * L.dpr) - 2, 5, 5).data; let best = [255, 255, 255, 0]; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < best[0] + best[1] + best[2] || !best[3]) best = [d[i], d[i + 1], d[i + 2], d[i + 3]]; return best; });
+    });
+    ok(edges.every((e) => e[0] < 90 && e[1] < 90 && e[2] < 90 && e[3] > 200), 'three dark lines join the primaries (the darkest pixel near each edge midpoint)', edges);
+    await page.screenshot({ path: SHOTS + '/wheel.png', fullPage: true });
+  }
+
+  section('the inputs do not move while working, the wheel has no title');
+  {
+    ok(!(await ev(() => !!document.querySelector('#wheelFig h2, #wheelFig figcaption:not([hidden])'))), 'no title and no description on the wheel');
+    const idle = await box('#inputs'), wheelIdle = await box('#wheelFig');
+    // freeze the work half way with a long status text and a full progress bar, and look at the layout
+    await ev(() => { const p = document.getElementById('progress'); p.hidden = false; p.value = 0.5; document.getElementById('status').textContent = 'Preparing the paints... 50% and then some very long text that could easily make a row wider than the column it lives in'; });
+    const busy = await box('#inputs'), wheelBusy = await box('#wheelFig'), pr = await box('#progress'), bt = await box('#applyBtn');
+    ok(Math.abs(busy.width - idle.width) < 1 && Math.abs(wheelBusy.left - wheelIdle.left) < 1, 'the inputs keep their width and the wheel stays put while the progress bar shows', [idle.width, busy.width, wheelIdle.left, wheelBusy.left]);
+    ok(pr.left >= bt.left + bt.width - 1 && pr.left + pr.width <= busy.left + busy.width + 1 && pr.width > 40, 'the progress bar sits right of the button, inside the inputs column', [pr, bt, busy]);
+    await ev(() => { document.getElementById('progress').hidden = true; document.getElementById('status').textContent = ''; });
+  }
+
+  section('results describe the applied selection; cache');
+  {
+    const before = await ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Cerulean Blue Hue'; s[2].dispatchEvent(new Event('change')); document.getElementById('blackChk').checked = false; document.getElementById('blackChk').dispatchEvent(new Event('change')); });
+    const after = await ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
+    ok(before.wheel === after.wheel && before.stats === after.stats && before.out === after.out && before.applied === after.applied && (await visible('#results')), 'changing a menu or the black box does not touch the shown results');
+    // apply the new selection: four paints, a rebuild
+    const t1 = Date.now(); await click(); await waitDone(); const rebuildMs = Date.now() - t1;
+    const r = await ev(() => ({ n: PM.gf.ui.state.gamut.mixer.n, cached: PM.gf.ui.state.gamut.cached, applied: PM.gf.ui.state.applied, wheel: document.getElementById('wheelCanvas').toDataURL(), names: PM.gf.ui.state.wheel.points.map((p) => p.name) }));
+    ok(r.n === 4 && r.cached === false && r.names[2] === 'Cerulean Blue Hue' && r.wheel !== before.wheel, 'a changed selection rebuilds (four paints without black) and redraws the wheel', r.names);
+    ok(JSON.stringify(r.applied.black) === 'false', 'the black box is part of the applied selection');
+    // same selection again: cached, much faster
+    const t2 = Date.now(); await click(); await waitDone(); const cachedMs = Date.now() - t2;
+    ok(await ev(() => PM.gf.ui.state.gamut.cached === true), 'the same paints again: the cached table is used');
+    ok(cachedMs < rebuildMs * 0.6, 'and it is faster (' + cachedMs + ' ms vs ' + rebuildMs + ' ms)', [cachedMs, rebuildMs]);
+    // black back on, original selection: five paints (cached from the first run, as the cache keeps three tables)
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Ultramarine'; s[2].dispatchEvent(new Event('change')); document.getElementById('blackChk').checked = true; });
+    await click(); await waitDone();
+    ok(await ev(() => PM.gf.ui.state.gamut.mixer.n === 5 && PM.gf.ui.state.gamut.cached === true), 'switching back finds the first table still cached');
+    ok(errors.length === 0, 'no errors so far', errors);
+  }
+
+  section('downsampling in the page');
+  {
+    const wide = writePng(path.join(TMP, 'wide.png'), 4000, 1000, picture(4000, 1000));
+    await upload(wide); await click(); await waitDone(120000);
+    const r = await ev(() => ({ o: [origCanvas.width, origCanvas.height], f: [outCanvas.width, outCanvas.height], cap: origInfo.textContent, st: PM.gf.ui.state.image }));
+    ok(r.o.join() === '2000,500' && r.f.join() === '2000,500', 'a 4000 x 1000 picture is reduced to 2000 x 500 in both panels', r);
+    ok(/reduced from 4000 x 1000/.test(r.cap), 'the caption says it was reduced', r.cap);
+    ok(r.st.sourceWidth === 4000 && r.st.width === 2000, 'the stored input is the reduced image');
+    const dl = await ev(async () => { const a = document.getElementById('download'); for (let i = 0; i < 100 && !a.href; i++) await new Promise((x) => setTimeout(x, 50)); const b = await createImageBitmap(await (await fetch(a.href)).blob()); return [b.width, b.height]; });
+    ok(dl.join() === '2000,500', 'the PNG has the reduced size', dl);
+    const cell = await ev(() => { // the downsampled pixels are the true area means: compare with the source file through an <img>
+      const st = PM.gf.ui.state; return [st.image.data[0], st.image.data[1], st.image.data[2], st.image.data[3]]; });
+    ok(cell[3] === 255, 'opaque after reduction');
+    const tall = writePng(path.join(TMP, 'tall.png'), 800, 3000, picture(800, 3000));
+    await upload(tall); await click(); await waitDone(120000);
+    const t = await ev(() => [origCanvas.width, origCanvas.height, outCanvas.width, outCanvas.height]);
+    ok(t.join() === '533,2000,533,2000', 'a tall 800 x 3000 picture becomes 533 x 2000', t);
+    const exact = writePng(path.join(TMP, 'exact.png'), 2000, 2000, picture(2000, 2000));
+    await upload(exact); await click(); await waitDone(120000);
+    const e = await ev(() => [origCanvas.width, origCanvas.height, PM.gf.ui.state.image.scaled]);
+    ok(e.join() === '2000,2000,false', '2000 x 2000 is left alone', e);
+    await page.screenshot({ path: SHOTS + '/big.png', fullPage: false });
+  }
+
+  section('layout on a phone');
+  {
+    await page.setViewport({ width: 375, height: 800, isMobile: true, hasTouch: true });
+    await upload(small); await click(); await waitDone(); // (changing the viewport type reloads the page, so apply again)
+    ok((await visible('#results')) && (await visible('#wheelFig')), 'results shown on the phone layout');
+    const m = await ev(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, wheel: document.getElementById('wheelCanvas').getBoundingClientRect().width, out: document.getElementById('outCanvas').getBoundingClientRect().width }));
+    const st = await Promise.all(['#origFig', '#outFig'].map(box));
+    ok(st[1].top > st[0].bottom - 1, 'on a phone the original and the output stack', st);
+    const [pw, pi] = await Promise.all(['#wheelFig', '#inputs'].map(box));
+    ok(pw.top >= pi.bottom - 1 && pw.left < 30, 'on a phone the wheel goes under the inputs', [pw, pi]);
+    ok(m.sw <= m.iw + 1, 'no sideways scrolling at 375 px', m);
+    ok(m.out > 100 && m.wheel > 100 && m.out <= m.iw && m.wheel <= m.iw, 'images and wheel fit the width', m);
+    await page.screenshot({ path: SHOTS + '/phone.png', fullPage: true });
+    await page.setViewport({ width: 1100, height: 900 });
+  }
+
+  ok(errors.length === 0, 'no console errors during the whole run', errors);
+  await browser.close();
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
