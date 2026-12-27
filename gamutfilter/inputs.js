@@ -1,24 +1,28 @@
-// Colour-slot widgets. A widget is { element, getPick(), setPick(v), getColor(), onChange(fn), validate() -> message | '' }, so that other widgets
-// (a hex field, ...) can replace the menu without the page controller changing.
-//   getPick()  is what goes into a selection's `primaries`: the id of a catalog colour (a string), or, for a colour that is not in the catalog (dragged on the
-//              wheel, or its brightness changed with the slider), a custom pick { hex, h, s, v, ph, ps }: hex = the colour, v = its lightness (what the slider
-//              shows), h / s = where it is on the wheel, ph / ps = where the user asked it to be (they differ when the colour cannot exist there at that lightness).
-//   getColor() -> { name, hex, hs?, v, custom } for drawing: hs = [angle, radius share * 100] of a custom colour, v = lightness 0-1.
-// A slot (one row: swatch, menu, slider; its label is only for screen readers) is a menu of catalog entries [{ id, name, hex }], a swatch and a brightness slider. While the slot holds a custom colour the menu shows its
-// "(r, g, b)" text, but no entry is selected (selectedIndex -1) and no entry is added: the list is exactly what it was at the start, and picking any
-// entry, the one it was on before included, fires a normal change event and makes the slot a preset again. The slider shows the lightness of the colour
-// (a preset's own at the start); moving it makes the colour a custom one: same place on the wheel, new lightness.
+// Colour-slot widgets. A widget is { element, getPick(), getColor(), getHsb(), setHsb(hsb), setRgb(rgb), onChange(fn), onActivate(fn), setActive(on), validate() }.
+//   getPick()  is what goes into a selection's `primaries`: the id of a catalog colour (a string), or, for a colour that is not in the catalog (typed as r, g, b or
+//              set with the colour picker), a custom pick { hex, hsb }: hex = the colour, hsb = the hue / saturation / brightness the picker shows for it.
+//   getColor() -> { name, hex, custom, id? } for drawing the wheel.
+// A primary's row is: a swatch with the colour, a menu of the catalog entries [{ id, name, hex }], and three integer fields R, G, B (0-255). The three ways to set the
+// colour are linked: choosing a preset in the menu fills the fields (and the picker, if this row is the active one); typing numbers or using the picker makes the colour a
+// custom one: the menu then shows its "(r, g, b)" text with no entry selected (selectedIndex -1) and no entry added, so the list is exactly what it was at the start, and
+// picking any entry, the one it was on before included, fires a normal change event and makes the row a preset again. A press or focus anywhere in the row makes it the
+// one the colour picker edits (onActivate); setActive marks it.
 (function () {
   const PM = (window.PM = window.PM || {});
   const gf = (PM.gf = PM.gf || {});
   const C = PM.color;
-  const SLIDER_MAX = 1000; // the slider holds lightness * 1000
+
+  // keeps the hue (and saturation) the picker had when the new colour is a grey or black, where they are undefined, so the picker's handles do not jump
+  function hsbOf(rgb, prev) {
+    const q = C.rgbToHsb(rgb);
+    if (prev && q[2] === 0) { q[0] = prev[0]; q[1] = prev[1]; } else if (prev && q[1] === 0) q[0] = prev[0];
+    return q;
+  }
 
   // opts: { label, value (id) }
   function presetMenu(catalog, opts) {
-    const space = () => gf.wheel.defaultSpace();
-    const root = document.createElement('label');
-    root.className = 'slot';
+    const root = document.createElement('div');
+    root.className = 'slot primary';
     const swatch = document.createElement('span');
     swatch.className = 'swatch';
     const wrap = document.createElement('span');
@@ -29,67 +33,84 @@
       op.value = c.id; op.textContent = c.name + ' (' + C.hexToRgb(c.hex).join(', ') + ')';
       select.appendChild(op);
     });
-    const overlay = document.createElement('span'); // the text shown while the slot holds a custom colour
+    const overlay = document.createElement('span'); // the text shown while the row holds a custom colour
     overlay.className = 'custom-text'; overlay.hidden = true; overlay.setAttribute('aria-hidden', 'true');
     wrap.appendChild(select); wrap.appendChild(overlay);
-    const slider = document.createElement('input');
-    slider.type = 'range'; slider.className = 'bright'; slider.min = '0'; slider.max = String(SLIDER_MAX); slider.step = '1';
-    slider.setAttribute('aria-label', 'Brightness of ' + opts.label.toLowerCase());
     select.setAttribute('aria-label', opts.label + ' colour'); // the label is not shown (the rows are self-explanatory) but read out
-    root.appendChild(swatch); root.appendChild(wrap); root.appendChild(slider);
-    const listeners = [];
-    let custom = null; // { hex, h, s, v, ph, ps } while the slot holds a custom colour
+    const rgbBox = document.createElement('span');
+    rgbBox.className = 'rgb';
+    const fields = ['R', 'G', 'B'].map((ch) => {
+      const lab = document.createElement('label'), inp = document.createElement('input');
+      lab.className = 'ch'; lab.appendChild(document.createTextNode(ch));
+      inp.type = 'number'; inp.min = '0'; inp.max = '255'; inp.step = '1'; inp.inputMode = 'numeric'; inp.className = 'rgb-' + ch.toLowerCase();
+      inp.setAttribute('aria-label', opts.label + ' colour, ' + { R: 'red', G: 'green', B: 'blue' }[ch] + ' 0 to 255');
+      lab.appendChild(inp); rgbBox.appendChild(lab);
+      return inp;
+    });
+    root.appendChild(swatch); root.appendChild(wrap); root.appendChild(rgbBox);
+    const listeners = [], activators = [];
+    let custom = null; // { hex, hsb } while the row holds a custom colour
 
     const presetColor = () => catalog.find((x) => x.id === select.value);
-    function refresh() {
+    const currentRgb = () => C.hexToRgb(custom ? custom.hex : presetColor().hex);
+    // keep: the field being typed in (its text is left alone so the cursor does not jump)
+    function refresh(keep) {
+      const rgb = currentRgb();
       if (custom) {
         select.selectedIndex = -1;
-        overlay.textContent = '(' + C.hexToRgb(custom.hex).join(', ') + ')'; overlay.hidden = false;
+        overlay.textContent = '(' + rgb.join(', ') + ')'; overlay.hidden = false;
         select.setAttribute('aria-label', opts.label + ' colour ' + overlay.textContent + ' (custom); pick a preset here to replace it');
-        swatch.style.background = custom.hex; swatch.title = custom.hex;
-        slider.value = String(Math.round(custom.v * SLIDER_MAX));
       } else {
         overlay.hidden = true; select.setAttribute('aria-label', opts.label + ' colour');
-        const c = presetColor();
-        swatch.style.background = c ? c.hex : 'transparent'; swatch.title = c ? c.hex : '';
-        slider.value = String(c ? Math.round(space().valueOf(C.hexToRgb(c.hex)) * SLIDER_MAX) : 0); // a preset shows its own brightness
       }
-      slider.title = 'Lightness ' + (Number(slider.value) / SLIDER_MAX).toFixed(2);
+      const hex = C.rgbToHex(rgb);
+      swatch.style.background = hex; swatch.title = hex;
+      fields.forEach((f, i) => { if (f !== keep) f.value = String(rgb[i]); });
     }
     const fire = () => listeners.forEach((fn) => fn());
     select.addEventListener('change', () => { custom = null; refresh(); fire(); });
     if (opts.value !== undefined) select.value = opts.value;
     refresh();
 
-    const norm = (c) => ({ hex: C.rgbToHex(C.hexToRgb(c.hex)), h: c.h, s: c.s, v: c.v, ph: c.ph === undefined ? c.h : c.ph, ps: c.ps === undefined ? c.s : c.ps });
-    function setCustom(c) { custom = norm(c); refresh(); fire(); }
-    // where the colour was asked to be on the wheel: [angle, radius share * 100] (a preset's own place for a preset)
-    function place() {
-      if (custom && custom.ph !== undefined) return [custom.ph, custom.ps];
-      const c = presetColor(), xy = space().toXY(C.hexToRgb(c.hex));
-      return space().hueSat(xy[0], xy[1]);
+    function setRgb(rgb, keep) {
+      const prev = custom ? custom.hsb : C.rgbToHsb(currentRgb());
+      custom = { hex: C.rgbToHex(rgb), hsb: hsbOf(rgb, prev) };
+      refresh(keep); fire();
     }
-    // the slider: same place on the wheel, new lightness; the colour becomes a custom one
-    slider.addEventListener('input', () => {
-      const L = Number(slider.value) / SLIDER_MAX, p = place(), xy = space().xyOf(p[0], p[1]), c = gf.wheel.colorAt(xy[0], xy[1], L);
-      custom = { hex: c.hex, h: c.h, s: c.s, v: L, ph: p[0], ps: p[1] };
-      refresh(); fire();
+    // typing: an empty or half-typed field changes nothing; a number is clamped to 0-255 and taken at once
+    fields.forEach((f, i) => {
+      f.addEventListener('input', () => {
+        const n = parseInt(f.value, 10);
+        if (!isFinite(n)) return;
+        const v = Math.max(0, Math.min(255, n));
+        if (v !== n || /[.eE]/.test(f.value)) f.value = String(v); // out of range, or not a whole number: show what is taken
+        const rgb = currentRgb();
+        if (rgb[i] === v && custom) return;
+        rgb[i] = v;
+        setRgb(rgb, f);
+      });
+      f.addEventListener('change', () => refresh()); // leaving a field writes the number back in its plain form (an empty field gets the colour's value again)
     });
+    const activate = () => activators.forEach((fn) => fn());
+    root.addEventListener('pointerdown', activate);
+    root.addEventListener('focusin', activate);
     return {
       element: root,
-      getPick: () => (custom ? Object.assign({}, custom) : select.value),
-      setPick(v) { if (typeof v === 'string') { custom = null; select.value = v; refresh(); } else { custom = norm(v); refresh(); } },
-      setCustom,
+      getPick: () => (custom ? { hex: custom.hex, hsb: custom.hsb.slice() } : select.value),
       isCustom: () => !!custom,
+      getRgb: () => currentRgb(),
+      setRgb(rgb) { setRgb(rgb); },
+      getHsb: () => (custom ? custom.hsb.slice() : C.rgbToHsb(currentRgb())),
+      setHsb(hsb) { const rgb = C.hsbToRgb(hsb).map(Math.round); custom = { hex: C.rgbToHex(rgb), hsb: hsb.slice() }; refresh(); fire(); },
+      setPick(v) { if (typeof v === 'string') { custom = null; select.value = v; refresh(); } else { custom = { hex: C.rgbToHex(C.hexToRgb(v.hex)), hsb: v.hsb || C.rgbToHsb(C.hexToRgb(v.hex)) }; refresh(); } },
+      setActive(on) { root.classList.toggle('active', !!on); },
       getColor() {
-        if (custom) {
-          const rgb = C.hexToRgb(custom.hex);
-          return { name: 'Custom (' + rgb.join(', ') + ')', hex: custom.hex, hs: custom.h === undefined ? undefined : [custom.h, custom.s], v: custom.v === undefined ? space().valueOf(rgb) : custom.v, custom: true };
-        }
+        if (custom) return { name: 'Custom (' + C.hexToRgb(custom.hex).join(', ') + ')', hex: custom.hex, custom: true };
         const c = presetColor();
-        return c ? { name: c.name, hex: c.hex, v: space().valueOf(C.hexToRgb(c.hex)), custom: false, id: c.id } : null;
+        return c ? { name: c.name, hex: c.hex, custom: false, id: c.id } : null;
       },
       onChange(fn) { listeners.push(fn); },
+      onActivate(fn) { activators.push(fn); },
       validate: () => (custom || select.value ? '' : 'Pick a colour.'),
     };
   }

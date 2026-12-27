@@ -264,7 +264,7 @@
   }
 
   // canvas: the page's <canvas>. Draws a (size + 2 * side margin) wide picture so the names fit beside the wheel.
-  // opts: { size (CSS px), dim, space, others: [{ name, hex }] (colours that are not selected: small dots without lines) }. Composition: the dimmed layer, then the full-strength layer replacing it inside the triangle (clipped, so the
+  // opts: { size (CSS px), dim, space, active (index of the primary to ring), others: [{ name, hex }] (colours that are not selected: small dots without lines) }. Composition: the dimmed layer, then the full-strength layer replacing it inside the triangle (clipped, so the
   // canvas anti-aliases the edge), then the three lines, the dots and the names. Returns the layout (with .canvasInfo for tests).
   function draw(canvas, primaries, opts) {
     const o = Object.assign({ size: gf.config.wheelSize, dim: gf.config.wheelDim, space: defaultSpace() }, opts || {});
@@ -308,6 +308,10 @@
     };
     others.forEach((q, i) => dot(opos[i], 5, q.hex));
     lay.points.forEach((q, i) => dot(pos[i], 8, q.hex));
+    if (o.active !== undefined && o.active >= 0 && pos[o.active]) { // the primary the colour picker is editing
+      ctx.beginPath(); ctx.arc(pos[o.active][0], pos[o.active][1], 13, 0, Math.PI * 2);
+      ctx.strokeStyle = '#2b6cb0'; ctx.lineWidth = 2.5; ctx.stroke();
+    }
     // names: the selected ones first (fixed), the others move out of their way
     ctx.font = '13px system-ui, -apple-system, "Segoe UI", sans-serif'; ctx.textBaseline = 'middle';
     const labelFor = (q, p, gap, font) => {
@@ -331,21 +335,6 @@
     return lay;
   }
 
-  // ---- pointer maths for dragging (pure; px, py are in the canvas's own CSS pixels, i.e. canvasInfo.width wide) ----
-  // The point of the disc under the pointer, clamped to the rim: { x, y, r (before clamping), outside }
-  function pointerToDisc(info, px, py) {
-    let x = (px - info.cx) / info.R, y = (info.cy - py) / info.R;
-    const r = Math.hypot(x, y);
-    if (r > 1) { x = (x / r) * 0.999999; y = (y / r) * 0.999999; } // just inside the rim, so the point is still on the disc after rounding
-    return { x, y, r, outside: r > 1 };
-  }
-  // Index of the nearest dot (of info.positions, the selected colours) within `radius` CSS pixels of the pointer, or -1.
-  function pickDot(info, px, py, radius) {
-    let best = -1, bd = radius;
-    info.positions.forEach((p, i) => { const d = Math.hypot(p[0] - px, p[1] - py); if (d <= bd) { bd = d; best = i; } });
-    return best;
-  }
-  // The colour of a point of the disc at brightness v: { rgb (rounded), hex, h, s, v } (space.hueSat / fromXY)
   // The colour for a point of the disc at lightness v: { rgb (rounded), hex, h, s (where the colour really is: nearer the centre than the point when the
   // chroma had to be reduced), ph, ps (the point asked for), v }.
   function colorAt(x, y, v, space) {
@@ -355,5 +344,5 @@
     return { rgb, hex: C.rgbToHex(rgb), h: hs[0], s: hs[1], ph: ask[0], ps: ask[1], v };
   }
 
-  gf.wheel = { spaces, defaultSpace, pointerToDisc, pickDot, colorAt, triangleRegion, layout, placeDots, nudgeLabels, renderPixels, layerPixels, draw };
+  gf.wheel = { spaces, defaultSpace, colorAt, triangleRegion, layout, placeDots, nudgeLabels, renderPixels, layerPixels, draw };
 })();

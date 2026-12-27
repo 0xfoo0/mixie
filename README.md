@@ -1,14 +1,31 @@
 # What is this
 
-A color mixing practice that allows only 3+3 primaries plus white and black on purpose.
-Made to help who enjoyed painting in digital, have some idea when they pick up a brush, 
-but yet do not know how to mix the paints to get what they desire.
+Two somewhat related tools: 
 
+- `paintmixer.html`: A color mixing practice that allows only 3+3 primaries plus white and black on purpose.
+Made to help who enjoyed painting in digital, have some idea when they pick up a brush, 
+but yet do not know how to mix the paints to get what they desire. 
 This is not a scientific tool but a toy/helper to build intuition. Read more in Limitation and Notes sections. 
+
+- `gamutfilter.html`: An image filter based on approximation of the [gamut masking method by Jame Gurney](https://www.youtube.com/watch?v=qfE4E5goEIc). 
+Given an input image, three primary colors and the option to add black paint, the tool 
+computes an reconstruction as close to the original as possible using only the 
+colors reachable from those base colors.   
+This tool is less sound in its calculations than `paintmixer.html` in order to 
+not have mixbox and spectral.js as runtime dependencies, and it lacks 
+fun heuristics that a real artist would apply (for example, in Gurney's video linked above
+the cooler panel's sky is saturated, but optimizer solving the difference between 
+the original and the reconstruction will not make this choice),
+but should be good enough 
+for its purpose, which is again for building intuition.
 
 # Usage
 
-Use [github page](https://0xfoo0.github.io/mixie/), or clone the repo and open the index.html file in browser. 
+Use github pages: [paintmixer](https://0xfoo0.github.io/mixie/paintmixer) and [gamutfilter](https://0xfoo0.github.io/mixie/gamutfilter), 
+or clone the repo and open the html files in the browser. 
+
+## paintmixer
+
 The interface goes from left to right (on mobile or narrow windoes this becomes a two-screen layout), 
 top to bottom.
 You pick or randomly select a target color on the left, then try to guess the closest color combo 
@@ -26,8 +43,11 @@ making another attempt or review the answer.
 To make it less overwhelming though, there is also a live preview mode, and a debug mode where 
 the program simply computes the best combo whenever user picks a color.  
 
+## gamutfilter
 
-# Limitation / TODO
+The interface goes from left to right, top to bottom. Should be self-explaining. 
+
+# Limitation of paintmixer, and notes on pigments and the choice of primary hex and scatter values
 
 Many colors are not reachable using these primaries plus w/b. 
 The program will try to present the closest possible combo as the answer.  
@@ -35,14 +55,13 @@ However, the current scoring method may not be the most desirable or of practica
 For example, a vibrant purple will be approximated by ultramarine plus white
 but reporting a dull purple might be more useful.
 
-# Notes on pigments and the choice of primary hex and scatter values
+And some nuance / important details (depending on where you come from) about the colors that bear names. 
 
-First, scatter values are calibrated against Mixbox and are not real data. 
+First, their scatter values are calibrated against Mixbox and are not real data. 
 
 Second, my amateur understanding is that neither pigment code nor name forms a 
 stable link with a specific coloration, so the color names used as presets in this 
 program is almost only a hint. 
-
 For example, my Cotman Watercolors 12 tube set from Winsor & Newton includes 
 a Alizarin Crimson Hue with pigment code PR179, but the same pigment code
 was used for Perylene Maroon in W&N's [professional Watercolor line](https://www.winsornewton.com/products/professional-watercolour-perylene-maroon).

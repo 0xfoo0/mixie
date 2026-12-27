@@ -1,16 +1,24 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: #fff; color: #1a1a1a; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
 h1 { font-size: 24px; margin: 0 0 8px; }
 h2 { font-size: 17px; margin: 0 0 8px; }
 .lead { margin: 0 0 20px; color: #444; }
 
-#inputs { display: flex; flex-direction: column; gap: 14px; }
+/* top row: the paints (menus, R G B fields), the colour picker, a divider, the colour wheel */
 .top { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
-#inputs { flex: 0 0 auto; width: 372px; max-width: 100%; } /* fixed, so progress text can never widen it and push the wheel */
-#wheelFig { flex: 1 1 380px; min-width: 0; }
+#colors { flex: 0 0 330px; max-width: 100%; display: flex; flex-direction: column; gap: 14px; }
+#pickerCol { flex: 0 0 auto; }
+#wheelFig { flex: 1 1 360px; min-width: 0; border-left: 1px solid #d0d0d0; padding-left: 28px; } /* the divider */
+/* below that: brightness menu, image, button; its width is fixed so progress text can never widen it */
+#controls { display: flex; flex-direction: column; gap: 14px; width: 372px; max-width: 100%; margin-top: 26px; }
 .slots { display: flex; flex-direction: column; gap: 12px; }
 .slot { display: grid; grid-template-columns: auto 1fr 76px; column-gap: 8px; row-gap: 4px; align-items: center; min-width: 230px; }
+.slot.primary { grid-template-columns: auto 1fr; padding: 4px; margin: -4px; border-radius: 6px; } /* menu on the first line, R G B under it */
+.slot.primary.active { box-shadow: 0 0 0 2px #2b6cb0; } /* the primary the colour picker edits */
+.rgb { grid-column: 2; display: flex; gap: 8px; }
+.rgb .ch { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: #666; }
+.rgb input { width: 58px; padding: 4px 4px; font: inherit; font-size: 14px; }
 .swatch { width: 28px; height: 28px; border-radius: 4px; border: 1px solid #0003; }
 select, input[type="file"] { font: inherit; }
 select { padding: 5px 6px; min-width: 0; width: 100%; max-width: 100%; }
@@ -38,10 +46,22 @@ figcaption { margin-top: 6px; font-size: 13px; color: #555; }
 /* a dragged colour: its "(r, g, b)" shows where the menu's text normally is, while no entry is selected */
 .select-wrap { position: relative; display: block; min-width: 0; }
 .custom-text { position: absolute; left: 6px; right: 26px; top: 0; bottom: 0; display: flex; align-items: center; font-size: 14px; pointer-events: none; white-space: nowrap; overflow: hidden; }
-#wheelCanvas { touch-action: none; }
 .slot select { font-size: 14px; padding-left: 4px; padding-right: 2px; } /* the longest entry, "Cadmium Red Pale Hue (200, 38, 19)", must fit the 320 px column */
 
-/* brightness slider to the right of each colour menu */
+/* the black paint's brightness slider, right of its menu */
 .slot .bright { width: 76px; min-width: 0; margin: 0; accent-color: #2b6cb0; }
-
 .slot .bright:disabled { opacity: .35; accent-color: #888; }
+
+/* Photoshop-style picker: saturation / brightness square, vertical hue strip */
+.pk { display: flex; gap: 12px; }
+.pk-sv { position: relative; width: 200px; height: 200px; cursor: crosshair; touch-action: none; user-select: none; border: 1px solid #0003;
+  background-color: #f00; /* the hue colour is set from JS */
+  background-image: linear-gradient(to top, #000, rgba(0, 0, 0, 0)), linear-gradient(to right, #fff, rgba(255, 255, 255, 0)); }
+.pk-sv-h { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none; }
+.pk-hue { position: relative; width: 24px; height: 200px; cursor: ns-resize; touch-action: none; user-select: none; border: 1px solid #0003;
+  background: linear-gradient(to bottom, #f00 0%, #ff0 16.667%, #0f0 33.333%, #0ff 50%, #00f 66.667%, #f0f 83.333%, #f00 100%); }
+.pk-hue-h { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+.pk-sv:focus-visible, .pk-hue:focus-visible { outline: 2px solid #2b6cb0; outline-offset: 2px; }
+
+/* narrow screens: the three columns stack; the divider moves above the wheel */
+@media (max-width: 1000px) { #wheelFig { flex-basis: 100%; border-left: 0; padding-left: 0; border-top: 1px solid #d0d0d0; padding-top: 16px; } }

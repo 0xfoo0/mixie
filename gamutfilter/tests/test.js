@@ -585,21 +585,10 @@ function randomPixels(n, seed) {
     ok(again.cached === true, 'the same custom colour again hits the table cache (same hex and scatter)');
   }
 
-  section('wheel: dragging maths (on the HSB wheel, the light-mixing one)');
+  section('wheel: colorAt, which the black paint\'s slider uses (on the HSB wheel, the light-mixing one)');
   gf.config.wheelSpace = 'hsb';
   {
     const W = gf.wheel, hsb = W.spaces.hsb;
-    const info = { width: 620, height: 416, cx: 310, cy: 208, R: 180, positions: [[310, 28], [400, 100], [220, 300]] };
-    const p0 = W.pointerToDisc(info, 310, 208);
-    ok(near(p0.x, 0, 1e-12) && near(p0.y, 0, 1e-12) && !p0.outside, 'the centre of the canvas is the centre of the disc');
-    const p1 = W.pointerToDisc(info, 310 + 90, 208 - 90);
-    ok(near(p1.x, 0.5, 1e-12) && near(p1.y, 0.5, 1e-12), 'pointer to unit coordinates (y up)');
-    const p2 = W.pointerToDisc(info, 310 + 500, 208);
-    ok(p2.outside && Math.hypot(p2.x, p2.y) < 1 && Math.hypot(p2.x, p2.y) > 0.99999 && near(p2.y, 0, 1e-9), 'beyond the rim the point is clamped to just inside it, in the same direction', p2);
-    ok(hsb.fromXY(p2.x, p2.y, 50) !== null, 'a clamped point is still a point of the disc (no null colour)');
-    ok(W.pickDot(info, 312, 30, 12) === 0 && W.pickDot(info, 405, 104, 12) === 1 && W.pickDot(info, 330, 150, 12) === -1, 'pickDot: within reach picks the dot, elsewhere nothing');
-    ok(W.pickDot({ positions: [[100, 100], [108, 100]] }, 106, 100, 12) === 1, 'pickDot: the nearest of two close dots wins');
-    ok(W.pickDot(info, 310 + 20, 28, 12) === -1 && W.pickDot(info, 310 + 20, 28, 22) === 0, 'a finger has a larger reach than a mouse');
     const rnd2 = seeded(15);
     let rt = true;
     for (let i = 0; i < 300; i++) {

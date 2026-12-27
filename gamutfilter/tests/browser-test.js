@@ -70,15 +70,15 @@ const picture = (w, h) => (x, y) => {
     ok(sels.every((o) => o.length === 6 && !o.some((n) => /white|black/i.test(n))), 'each lists the six colours, no white or black', sels[0]);
     const hexed = await ev(() => Array.from(document.querySelectorAll('#slots select')[0].options).map((o) => [o.value, o.textContent]));
     ok(hexed.every(([id, text]) => /^.+ \(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(text) && text.startsWith(id)) && hexed.some((o) => o[1] === 'Lemon Yellow Hue (255, 245, 115)') && hexed.some((o) => o[1] === 'Ultramarine (25, 0, 89)'), 'each menu entry shows the name and the colour as (R, G, B), e.g. Lemon Yellow Hue (255, 245, 115)', hexed.map((o) => o[1]));
-    const fit = await ev(() => { const col = document.getElementById('inputs').getBoundingClientRect(); return Array.from(document.querySelectorAll('#slots select')).every((s) => s.getBoundingClientRect().right <= col.right + 0.5); });
-    ok(fit, 'the longer entries do not push the menus out of the input column');
+    const fit = await ev(() => { const col = document.getElementById('colors').getBoundingClientRect(); return Array.from(document.querySelectorAll('#slots select')).every((s) => s.getBoundingClientRect().right <= col.right + 0.5); });
+    ok(fit, 'the longer entries do not push the menus out of their column');
     const vals = await ev(() => Array.from(document.querySelectorAll('#slots select')).map((s) => s.value));
     ok(vals.join('|') === 'Cadmium Red Pale Hue|Hansa Yellow|Ultramarine', 'defaults', vals);
     const sw = await ev(() => Array.from(document.querySelectorAll('.swatch')).map((e) => getComputedStyle(e).backgroundColor));
     ok(sw.join('|') === 'rgb(200, 38, 19)|rgb(252, 211, 0)|rgb(25, 0, 89)|rgb(41, 36, 33)', 'swatches show the three colours and, in the black row, the black paint', sw);
-    ok(!(await ev(() => /Primary \d/.test(document.getElementById('inputs').textContent))) && (await ev(() => document.querySelectorAll('#slots .slot-name').length)) === 0, 'there is no "Primary 1/2/3" text above the colour menus');
+    ok(!(await ev(() => /Primary \d/.test(document.getElementById('colors').textContent))) && (await ev(() => document.querySelectorAll('#slots .slot-name').length)) === 0, 'there is no "Primary 1/2/3" text above the colour menus');
     ok(await ev(() => document.getElementById('blackSel').value === 'include' && !document.getElementById('blackBright').disabled), 'black paint is included by default (menu on "Include black paint", slider enabled)');
-    ok(!(await ev(() => /white/i.test(document.getElementById('inputs').textContent))), 'white is not mentioned in the inputs');
+    ok(!(await ev(() => /white/i.test(document.getElementById('colors').textContent + document.getElementById('controls').textContent))), 'white is not mentioned in the inputs');
     ok(await ev(() => document.getElementById('file').type === 'file' && !document.getElementById('file').multiple), 'one file input');
     const [s, bl, fi, bt] = await Promise.all(['#slots', '#blackRow', '#file', '#applyBtn'].map(box));
     ok(s.bottom <= fi.top + 1 && fi.bottom <= bt.top + 1, 'order: colours, then file, then the button', [s.top, fi.top, bt.top]);
@@ -89,8 +89,10 @@ const picture = (w, h) => (x, y) => {
     ok(await visible('#wheelFig'), 'the colour wheel is visible from the start');
     const w0 = await ev(() => { const c = document.getElementById('wheelCanvas'), x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let drawn = 0; for (let i = 3; i < x.length; i += 4) if (x[i] > 0) drawn++; return { w: c.width, h: c.height, drawn, pts: PM.gf.ui.state.wheel.points.map((p) => p.name) }; });
     ok(w0.w > 300 && w0.drawn > 50000 && w0.pts.join() === 'Cadmium Red Pale Hue,Hansa Yellow,Ultramarine', 'it is drawn for the default colours before any click', w0);
-    const wb = await box('#wheelFig'), ib = await box('#inputs');
-    ok(wb.left >= ib.left + ib.width - 1 && Math.abs(wb.top - ib.top) < 40, 'and sits to the right of the inputs, level with them', [wb, ib]);
+    const wb = await box('#wheelFig'), ib = await box('#colors'), pkb = await box('#pickerCol'), cb = await box('#controls');
+    ok(ib.left + ib.width <= pkb.left + 1 && pkb.left + pkb.width <= wb.left + 1 && Math.abs(wb.top - ib.top) < 40 && Math.abs(pkb.top - ib.top) < 40, 'three columns, level: the paints, the colour picker, the colour wheel (in that order, left to right)', [ib, pkb, wb]);
+    ok(cb.top >= Math.max(ib.top + ib.height, pkb.top + pkb.height, wb.top + wb.height) - 1, 'and the brightness menu, the image and the button are below all three', [cb, ib, pkb, wb]);
+    ok(await ev(() => getComputedStyle(document.getElementById('wheelFig')).borderLeftWidth === '1px'), 'a thin vertical line separates the picker from the wheel');
     ok(!(await visible('#progress')) && !(await visible('#message')), 'no progress or message at the start');
   }
 
@@ -130,9 +132,8 @@ const picture = (w, h) => (x, y) => {
   {
     const ids = await ev(() => Array.from(document.querySelectorAll('main figure')).map((f) => f.id));
     ok(ids.join() === 'wheelFig,origFig,outFig', 'three figures in document order: colour wheel, original, output', ids);
-    const [bw, bo, bu, bi] = await Promise.all(['#wheelFig', '#origFig', '#outFig', '#inputs'].map(box));
-    ok(bw.left >= bi.left + bi.width - 1 && Math.abs(bw.top - bi.top) < 40, 'the colour wheel is to the right of the inputs, level with them', [bw, bi]);
-    ok(Math.max(bw.bottom, bi.bottom) <= bo.top + 1 && Math.max(bw.bottom, bi.bottom) <= bu.top + 1, 'original and output are below both the inputs and the wheel');
+    const [bw, bo, bu, bi] = await Promise.all(['#wheelFig', '#origFig', '#outFig', '#controls'].map(box));
+    ok(Math.max(bw.bottom, bi.bottom) <= bo.top + 1 && Math.max(bw.bottom, bi.bottom) <= bu.top + 1, 'original and output are below the wheel and the controls');
     ok(Math.abs(bo.top - bu.top) < 2 && bo.left + bo.width <= bu.left + 1, 'original (left) and output (right) are side by side', [bo, bu]);
     const heads = await ev(() => Array.from(document.querySelectorAll('main h2')).map((h) => h.textContent));
     ok(heads.join() === 'Original,Output', 'headings: the wheel has none', heads);
@@ -218,11 +219,11 @@ const picture = (w, h) => (x, y) => {
   section('the inputs do not move while working, the wheel has no title');
   {
     ok(!(await ev(() => !!document.querySelector('#wheelFig h2, #wheelFig figcaption:not([hidden])'))), 'no title and no description on the wheel');
-    const idle = await box('#inputs'), wheelIdle = await box('#wheelFig');
+    const idle = await box('#controls'), wheelIdle = await box('#wheelFig'), colsIdle = await box('#colors');
     // freeze the work half way with a long status text and a full progress bar, and look at the layout
     await ev(() => { const p = document.getElementById('progress'); p.hidden = false; p.value = 0.5; document.getElementById('status').textContent = 'Preparing the paints... 50% and then some very long text that could easily make a row wider than the column it lives in'; });
-    const busy = await box('#inputs'), wheelBusy = await box('#wheelFig'), pr = await box('#progress'), bt = await box('#applyBtn');
-    ok(Math.abs(busy.width - idle.width) < 1 && Math.abs(wheelBusy.left - wheelIdle.left) < 1, 'the inputs keep their width and the wheel stays put while the progress bar shows', [idle.width, busy.width, wheelIdle.left, wheelBusy.left]);
+    const busy = await box('#controls'), wheelBusy = await box('#wheelFig'), pr = await box('#progress'), bt = await box('#applyBtn'), colsBusy = await box('#colors');
+    ok(Math.abs(busy.width - idle.width) < 1 && Math.abs(wheelBusy.left - wheelIdle.left) < 1 && Math.abs(colsBusy.width - colsIdle.width) < 1 && Math.abs(wheelBusy.top - wheelIdle.top) < 1, 'the controls keep their width and the paints, picker and wheel stay put while the progress bar shows', [idle.width, busy.width, wheelIdle.left, wheelBusy.left]);
     ok(pr.left >= bt.left + bt.width - 1 && pr.left + pr.width <= busy.left + busy.width + 1 && pr.width > 40, 'the progress bar sits right of the button, inside the inputs column', [pr, bt, busy]);
     await ev(() => { document.getElementById('progress').hidden = true; document.getElementById('status').textContent = ''; });
   }
@@ -272,8 +273,8 @@ const picture = (w, h) => (x, y) => {
     const opts = await ev(() => Array.from(document.querySelectorAll('#toneSel option')).map((o) => [o.value, o.textContent]));
     ok(opts.map((o) => o[0]).join() === 'none,compress,stretch' && opts.map((o) => o[1]).join('|') === "Closest colour only|Keep shadows and highlights|Use the paints' full range", 'the menu offers the three modes, one choice', opts);
     ok(await ev(() => document.getElementById('toneSel').value === 'stretch' && document.getElementById('toneSel').tagName === 'SELECT'), 'a drop-down, defaulting to the full range (stretch)');
-    const [sel, col, lab] = await Promise.all(['#toneSel', '#inputs', '#blackRow'].map(box));
-    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.top > lab.bottom - 1 && sel.bottom <= (await box('#file')).top, 'it sits in the input column, below the black paint row, above the file input', [sel, col]);
+    const [sel, col, lab] = await Promise.all(['#toneSel', '#controls', '#blackRow'].map(box));
+    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.top > lab.bottom - 1 && sel.bottom <= (await box('#file')).top, 'it sits in the controls below the paints, above the file input', [sel, col]);
     ok(await ev(() => PM.gf.ui.state.options.tone === 'stretch'), 'the applied options record the mode');
     ok(/Brightness/.test(await ev(() => document.getElementById('stats').textContent)), 'the stats line says what the brightness fit did');
     // a grey ramp through a light trio without black: the shadows collapse unless the fit is on
@@ -293,200 +294,112 @@ const picture = (w, h) => (x, y) => {
     ok(errors.length === 0, 'no errors', errors);
   }
 
-  section('dragging the selected colours on the wheel');
+  section('R G B fields, colour picker and menus: three ways to set a primary, linked');
   {
-    const geom = () => ev(() => { const c = document.getElementById('wheelCanvas'), r = c.getBoundingClientRect(), L = PM.gf.ui.state.wheel.canvasInfo; return { left: r.left, top: r.top, scale: r.width / L.width, pos: L.positions, other: L.otherPositions, cx: L.cx, cy: L.cy, R: L.R, dpr: L.dpr }; });
-    const toPage = (g, p) => [g.left + p[0] * g.scale, g.top + p[1] * g.scale];
-    const slotInfo = (i) => ev((k) => { const sl = document.querySelectorAll('#slots .slot')[k], sel = sl.querySelector('select'), ov = sl.querySelector('.custom-text'); return { idx: sel.selectedIndex, value: sel.value, n: sel.options.length, opts: Array.from(sel.options).map((o) => o.textContent), overlay: ov.hidden ? null : ov.textContent, swatch: getComputedStyle(sl.querySelector('.swatch')).backgroundColor, pick: PM.gf.ui.selection().primaries[k] }; }, i);
-    const cursor = () => ev(() => document.getElementById('wheelCanvas').style.cursor);
-    const before3 = await slotInfo(2), g0 = await geom();
-    ok(before3.idx >= 0 && before3.overlay === null && before3.n === 6 && typeof before3.pick === 'string', 'before any drag: a normal menu, nothing selected by dragging', before3);
+    const row = (k) => ev((i) => { const sl = document.querySelectorAll('#slots .slot')[i], sel = sl.querySelector('select'), ov = sl.querySelector('.custom-text'); return { rgb: ['r', 'g', 'b'].map((c) => sl.querySelector('.rgb-' + c).value), idx: sel.selectedIndex, value: sel.value, n: sel.options.length, overlay: ov.hidden ? null : ov.textContent, swatch: getComputedStyle(sl.querySelector('.swatch')).backgroundColor, pick: PM.gf.ui.selection().primaries[i], active: sl.classList.contains('active') }; }, k);
+    const pk = () => ev(() => { const sv = document.querySelector('.pk-sv'), h = document.querySelector('.pk-sv-h'), hh = document.querySelector('.pk-hue-h'), hue = document.querySelector('.pk-hue'), a = sv.getBoundingClientRect(), b = hue.getBoundingClientRect(); return { s: parseFloat(h.style.left), v: 100 - parseFloat(h.style.top), h: (parseFloat(hh.style.top) / 100) * 360, sv: { l: a.left, t: a.top, w: a.width, ht: a.height }, hue: { l: b.left, t: b.top, w: b.width, ht: b.height } }; });
+    const hsbOf = (rgb) => ev((r) => PM.color.rgbToHsb(r), rgb);
+    const rgbOfHsb = (hsb) => ev((x) => PM.color.hsbToRgb(x).map(Math.round), hsb);
+    const near2 = (a, b, t) => Math.abs(a - b) <= t;
+    const field = (k, ch) => `#slots .slot:nth-child(${k + 1}) .rgb-${ch}`;
+    // (a triple click does not select the text of a number field in Chrome, so the text is selected by script after the real click)
+    const typeInto = async (k, ch, text) => { await page.click(field(k, ch)); await page.$eval(field(k, ch), (el) => el.select()); await page.keyboard.type(text); };
 
-    // hover cursors
-    let [hx, hy] = toPage(g0, g0.pos[2]);
-    await page.mouse.move(hx + 3, hy + 2);
-    ok((await cursor()) === 'grab', 'over a selected dot the cursor offers to grab it');
-    const [ox, oy] = toPage(g0, g0.other[0]);
-    await page.mouse.move(ox, oy);
-    ok((await cursor()) === '', 'over an unselected dot it does not');
-    await page.mouse.move(...toPage(g0, [g0.cx, g0.cy]));
-    ok((await cursor()) === '', 'nor over the empty wheel');
-
-    // pressing on an unselected dot or on the empty wheel changes nothing
-    await page.mouse.move(ox, oy); await page.mouse.down(); await page.mouse.move(ox + 40, oy + 40, { steps: 4 }); await page.mouse.up();
-    await page.mouse.move(...toPage(g0, [g0.cx - 30, g0.cy + 20])); await page.mouse.down(); await page.mouse.move(...toPage(g0, [g0.cx + 30, g0.cy + 60]), { steps: 4 }); await page.mouse.up();
-    const same = await Promise.all([0, 1, 2].map(slotInfo));
-    ok(same.every((x) => typeof x.pick === 'string' && x.overlay === null), 'pressing an unselected dot or empty wheel and moving selects nothing');
-
-    // drag the third dot (ultramarine) toward the lower left of the wheel and look while the button is still down
-    const target = [g0.cx - 0.2 * g0.R, g0.cy + 0.55 * g0.R];
-    await page.mouse.move(hx, hy); await page.mouse.down();
-    ok((await cursor()) === 'grabbing', 'while dragging the cursor is "grabbing"');
-    await page.mouse.move((hx + toPage(g0, target)[0]) / 2, (hy + toPage(g0, target)[1]) / 2, { steps: 6 });
-    await page.mouse.move(...toPage(g0, target), { steps: 6 });
-    await new Promise((r) => setTimeout(r, 80));
-    const mid = await slotInfo(2), midWheel = await ev(() => { const st = PM.gf.ui.state.wheel; return { p: st.canvasInfo.positions[2], names: st.points.map((q) => q.name) }; });
-    ok(mid.idx === -1 && /^\(\d+, \d+, \d+\)$/.test(mid.overlay), 'while the button is still down the menu already shows the colour as (r, g, b)', mid.overlay);
-    // the dark ultramarine cannot be that vivid at its own lightness: the dot is where the colour really is, on the pointer's ray, not farther out than the pointer
-    const ray = await ev((t) => { const L = PM.gf.ui.state.wheel.canvasInfo, p = L.positions[2], a = (x, y) => Math.atan2(x - L.cx, L.cy - y), want = Math.atan2(t[0] - L.cx, L.cy - t[1]); return { dAngle: Math.abs(((a(p[0], p[1]) - want + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * 57.3, dot: Math.hypot(p[0] - L.cx, p[1] - L.cy) / L.R, ask: Math.hypot(t[0] - L.cx, t[1] - L.cy) / L.R }; }, target);
-    ok(ray.dAngle < 1.5 && ray.dot <= ray.ask + 0.01, 'and the dot is on the pointer\'s ray, nearer the centre if that colour cannot be that vivid at its lightness', ray);
-    await page.mouse.up();
-    ok((await cursor()) === '', 'after the release the cursor is normal again');
-
-    const after3 = await slotInfo(2);
-    ok(after3.idx === -1 && after3.value === '' && after3.n === 6, 'no entry is selected, and the list still has exactly the six presets', after3);
-    ok(after3.opts.join('|') === before3.opts.join('|') && !after3.opts.some((t) => /^\(/.test(t) || /Custom/.test(t)), 'with the very same texts: nothing was added to the list');
-    const want = await ev((t) => { const g = PM.gf.wheel.pointerToDisc(PM.gf.ui.state.wheel.canvasInfo, t[0], t[1]); const c = PM.gf.wheel.colorAt(g.x, g.y, PM.gf.wheel.defaultSpace().valueOf(PM.color.hexToRgb('#190059'))); return c.rgb; }, target);
-    ok(after3.overlay === '(' + want.join(', ') + ')', 'the text is the rgb of the colour where it was dropped (the ultramarine\'s lightness kept as far as that place allows)', [after3.overlay, want]);
-    ok(after3.swatch === 'rgb(' + want.join(', ') + ')', 'the swatch shows it too', after3.swatch);
-    const lAfter = await ev((hex) => PM.gf.wheel.defaultSpace().valueOf(PM.color.hexToRgb(hex)), after3.pick.hex), lPreset = await ev(() => PM.gf.wheel.defaultSpace().valueOf(PM.color.hexToRgb('#190059')));
-    ok(typeof after3.pick === 'object' && /^#[0-9A-F]{6}$/.test(after3.pick.hex) && Math.abs(after3.pick.v - lPreset) < 1e-9 && Math.abs(lAfter - lPreset) < 0.01, 'the custom pick has the ultramarine\'s lightness exactly (dragging never changes it) and the colour has it too', [after3.pick.v, lPreset, lAfter]);
-    const lab = await ev(() => PM.gf.ui.state.wheel.canvasInfo.labels.map((l) => l.name));
-    ok(lab.indexOf('Custom ' + after3.overlay) >= 0 && lab.indexOf('Ultramarine') >= 0, 'the wheel names the dot "Custom (r, g, b)", and the old colour is now an unselected dot', lab);
-    const others = await ev(() => PM.gf.ui.state.wheel.others.map((q) => q.name));
-    ok(others.indexOf('Ultramarine') >= 0 && others.length === 4, 'four unselected dots now (the ultramarine joined them)', others);
-
-    // the menu works as on the first day: it opens with the six presets and any of them, the old one included, can be chosen
-    const sels = 'section#inputs #slots .slot:nth-child(3) select';
-    await page.select(sels, 'Ultramarine');
-    const back = await slotInfo(2);
-    ok(back.idx === before3.idx && back.overlay === null && back.pick === 'Ultramarine', 'choosing the SAME preset it came from (Ultramarine) works: the change fires, the custom text goes away', back);
-    const g1 = await geom();
-    ok(Math.hypot(g1.pos[2][0] - g0.pos[2][0], g1.pos[2][1] - g0.pos[2][1]) < 0.6, 'and the dot is back on that preset');
-    // custom again, then another preset
-    [hx, hy] = toPage(g1, g1.pos[2]);
-    await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx - 30, hy + 20, { steps: 4 }); await page.mouse.up();
-    ok((await slotInfo(2)).overlay !== null, 'dragged again');
-    await page.select(sels, 'Cerulean Blue Hue');
-    const other = await slotInfo(2), g2 = await geom();
-    ok(other.value === 'Cerulean Blue Hue' && other.overlay === null && other.swatch === 'rgb(0, 171, 231)', 'choosing a different preset also replaces it', other);
-    ok(g2.other.length === 3, 'the colours not selected are drawn again');
-    await page.select(sels, 'Ultramarine');
-
-    // the rim: dragging far outside the wheel stops at the edge with full saturation
-    const g3 = await geom();
-    [hx, hy] = toPage(g3, g3.pos[2]);
-    await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx - 400, hy + 300, { steps: 8 }); await page.mouse.up();
-    const rim = await ev(() => { const st = PM.gf.ui.state, p = st.wheel.canvasInfo.positions[2], L = st.wheel.canvasInfo, pick = PM.gf.ui.selection().primaries[2]; return { r: Math.hypot(p[0] - L.cx, p[1] - L.cy) / L.R, s: pick.s, ps: pick.ps, v: pick.v, hex: pick.hex }; });
-    ok(rim.r <= 1.0001 && rim.ps > 99 && rim.s <= rim.ps && Math.abs(rim.v - lPreset) < 1e-9, 'dragged far outside: the dot is inside the disc, the ask was the rim, and the lightness is still the ultramarine\'s', rim);
-    await page.select(sels, 'Ultramarine');
-
-    // a finger has a larger reach than a mouse (synthetic pointer events: the page reads pointerType)
-    const g4 = await geom();
-    const reach = await ev((g) => {
-      const cv = document.getElementById('wheelCanvas'), rect = cv.getBoundingClientRect(), p = PM.gf.ui.state.wheel.canvasInfo.positions[1];
-      const fire = (type, x, y, pt) => cv.dispatchEvent(new PointerEvent(type, { clientX: rect.left + x, clientY: rect.top + y, pointerId: 7, pointerType: pt, button: 0, bubbles: true, cancelable: true }));
-      const px = p[0] * g.scale, py = p[1] * g.scale, at = 18 * g.scale; // 18 css px from the dot
-      const out = {};
-      fire('pointerdown', px + at, py, 'mouse'); fire('pointermove', px + at + 15, py + 5, 'mouse'); fire('pointerup', px + at + 15, py + 5, 'mouse');
-      out.mouse = document.querySelectorAll('#slots .slot')[1].querySelector('.custom-text').hidden;
-      fire('pointerdown', px + at, py, 'touch'); fire('pointermove', px + at - 25, py + 30, 'touch'); fire('pointerup', px + at - 25, py + 30, 'touch');
-      out.touch = document.querySelectorAll('#slots .slot')[1].querySelector('.custom-text').hidden;
-      return out;
-    }, g4);
-    ok(reach.mouse === true && reach.touch === false, '18 px from a dot: a mouse misses it, a finger picks it up', reach);
-    await page.select('section#inputs #slots .slot:nth-child(2) select', 'Hansa Yellow');
-
-    // the column does not grow or overflow with the extra text
-    const col = await box('#inputs'), selBox = await ev(() => { const s = document.querySelectorAll('#slots select')[2].getBoundingClientRect(), o = document.querySelectorAll('#slots .custom-text')[2].getBoundingClientRect(); return { sr: s.right, ol: o.left, or: o.right, sl: s.left }; });
-    await page.mouse.move(...toPage(g4, g4.pos[2])); await page.mouse.down(); await page.mouse.move(...toPage(g4, [g4.cx - 0.3 * g4.R, g4.cy + 0.3 * g4.R]), { steps: 5 }); await page.mouse.up();
-    const col2 = await box('#inputs'), selBox2 = await ev(() => { const s = document.querySelectorAll('#slots select')[2].getBoundingClientRect(), o = document.querySelectorAll('#slots .custom-text')[2].getBoundingClientRect(); return { sr: s.right, ol: o.left, or: o.right, sl: s.left }; });
-    ok(Math.abs(col2.width - col.width) < 1 && selBox2.or <= selBox2.sr && selBox2.ol >= selBox2.sl, 'the input column keeps its width and the text sits inside the menu', [col.width, col2.width, selBox2]);
-
-    // Apply with the dragged colour
-    await upload(small);
-    await click(); await waitDone();
-    const done = await ev(() => { const st = PM.gf.ui.state, t = st.gamut.table, set = new Set(); for (let id = 0; id < t.size; id++) if (t.occ[id]) set.add(t.repRgb[3 * id] * 65536 + t.repRgb[3 * id + 1] * 256 + t.repRgb[3 * id + 2]); const d = st.output.data; let bad = 0; for (let i = 0; i < d.length; i += 4) if (!set.has(d[i] * 65536 + d[i + 1] * 256 + d[i + 2])) bad++; const p = st.gamut.paints[2]; return { paints: st.gamut.paints.map((q) => q.name), custom: p.custom, scatter: p.scatter, bad, applied: st.applied.primaries[2], overlay: document.querySelectorAll('#slots .custom-text')[2].textContent }; });
-    ok((await msg()) === '' && (await visible('#results')), 'Apply with a dragged colour works', await msg());
-    ok(done.custom === true && done.paints[2] === 'Custom ' + done.overlay && done.scatter > 0.003 && done.scatter < 3 && done.bad === 0, 'the custom paint was built (name, calibrated scatter) and the output only uses mixable colours', done);
-    ok(typeof done.applied === 'object' && /^#/.test(done.applied.hex), 'the applied selection records the custom colour');
-    ok(errors.length === 0, 'no errors while dragging', errors);
-    await page.select(sels, 'Ultramarine');
-  }
-
-  section('brightness sliders');
-  {
-    const slot = (i) => ev((k) => { const sl = document.querySelectorAll('#slots .slot')[k], sel = sl.querySelector('select'), br = sl.querySelector('.bright'), ov = sl.querySelector('.custom-text'); return { value: Number(br.value), title: br.title, idx: sel.selectedIndex, sel: sel.value, overlay: ov.hidden ? null : ov.textContent, swatch: getComputedStyle(sl.querySelector('.swatch')).backgroundColor, pick: PM.gf.ui.selection().primaries[k], min: br.min, max: br.max, type: br.type }; }, i);
-    const lightOf = (hex) => ev((h) => PM.gf.wheel.defaultSpace().valueOf(PM.color.hexToRgb(h)), hex);
-    const setSlider = (i, v) => ev((k, val) => { const br = document.querySelectorAll('#slots .slot')[k].querySelector('.bright'); br.value = String(val); br.dispatchEvent(new Event('input', { bubbles: true })); }, i, v);
-    const dotOf = (i) => ev((k) => { const st = PM.gf.ui.state.wheel, L = st.canvasInfo, p = L.positions[k]; return { r: Math.hypot(p[0] - L.cx, p[1] - L.cy) / L.R, a: ((Math.atan2(p[0] - L.cx, L.cy - p[1]) * 180) / Math.PI + 360) % 360, hex: st.points[k].hex }; }, i);
-    const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
-    const geom2 = () => ev(() => { const c = document.getElementById('wheelCanvas'), r = c.getBoundingClientRect(), L = PM.gf.ui.state.wheel.canvasInfo; return { left: r.left, top: r.top, scale: r.width / L.width, pos: L.positions }; });
-
-    // one slider per colour, to the right of its menu
-    const rowBoxes = await ev(() => Array.from(document.querySelectorAll('#slots .slot')).map((sl) => { const s = sl.querySelector('select').getBoundingClientRect(), b = sl.querySelector('.bright').getBoundingClientRect(); return { sr: s.right, bl: b.left, br: b.right, st: s.top, sb: s.bottom, bt: b.top, bb: b.bottom, w: b.width }; }));
-    ok(rowBoxes.length === 3 && rowBoxes.every((b) => b.bl >= b.sr - 1 && b.bt < b.sb && b.bb > b.st && b.w > 50), 'each colour has a slider to the right of its menu, on the same row', rowBoxes[0]);
-    const colw = await box('#inputs');
-    ok(rowBoxes.every((b) => b.br <= colw.left + colw.width + 1), 'and inside the input column');
-    const s0 = await Promise.all([0, 1, 2].map(slot)), names = ['#C82613', '#FCD300', '#190059'];
-    const lights = await Promise.all(names.map(lightOf));
-    ok(s0.every((x, i) => x.type === 'range' && Math.abs(x.value - Math.round(lights[i] * 1000)) <= 1 && x.idx >= 0 && x.overlay === null), 'before anything is touched each slider shows its preset\'s own brightness (lightness x 1000)', [s0.map((x) => x.value), lights]);
-    ok(lights[1] > lights[0] && lights[0] > lights[2], 'so the yellow is the highest, the dark ultramarine the lowest', lights);
-
-    // choosing a preset moves the slider to that preset's brightness
-    await page.select('#slots .slot:nth-child(1) select', 'Cerulean Blue Hue');
-    const cer = await slot(0), lCer = await lightOf('#00ABE7');
-    ok(Math.abs(cer.value - Math.round(lCer * 1000)) <= 1 && cer.overlay === null, 'choosing another preset moves the slider to its brightness', [cer.value, lCer]);
-    await page.select('#slots .slot:nth-child(1) select', 'Cadmium Red Pale Hue');
-
-    // moving the slider: the colour becomes a custom one, same place on the wheel, new brightness
-    const d0 = await dotOf(0), draws0 = await ev(() => { window.__d = 0; const d = PM.gf.wheel.draw; PM.gf.wheel.draw = function () { window.__d++; return d.apply(this, arguments); }; return 0; });
-    await setSlider(0, 500);
-    const m = await slot(0), d1 = await dotOf(0), lNew = await lightOf(d1.hex);
-    ok(m.idx === -1 && /^\(\d+, \d+, \d+\)$/.test(m.overlay) && typeof m.pick === 'object', 'moving the slider makes the colour a custom one: no entry selected, the menu shows (r, g, b)', m);
-    ok(Math.abs(lNew - 0.5) < 0.01 && m.value === 500, 'its lightness is the slider\'s value', [lNew, m.value]);
-    ok(angDiff(d1.a, d0.a) < 1.5, 'the dot stays on its ray of the wheel (same hue), angle ' + d0.a.toFixed(1) + ' -> ' + d1.a.toFixed(1), [d0, d1]);
-    ok(d1.r > d0.r - 0.1 && d1.r <= d0.r + 0.01, 'and keeps its distance from the centre, or moves a little inwards where that colour cannot be as vivid', [d0.r, d1.r]);
-    ok(m.swatch === 'rgb(' + m.overlay.slice(1, -1) + ')' && (await ev(() => window.__d)) >= 1, 'the swatch and the wheel follow at once', m.swatch);
-    ok(m.title === 'Lightness 0.50', 'the slider\'s tooltip names the value', m.title);
-    // back to the starting value: the original colour again (the place asked for is remembered)
-    await setSlider(0, Math.round(lights[0] * 1000));
-    const dBack = await dotOf(0), orig = await ev(() => PM.color.rgbToOklab(PM.color.hexToRgb('#C82613'))), nowLab = await ev((h) => PM.color.rgbToOklab(PM.color.hexToRgb(h)), dBack.hex);
-    ok(Math.hypot(orig[0] - nowLab[0], orig[1] - nowLab[1], orig[2] - nowLab[2]) < 0.02 && Math.abs(dBack.r - d0.r) < 0.02, 'sliding back to the preset\'s brightness gives the preset colour again, at the same place', [dBack, d0]);
-    // extremes: nearly black and nearly white; the place asked for survives the trip
-    await setSlider(0, 0); const dark = await dotOf(0), lDark = await lightOf(dark.hex);
-    await setSlider(0, 1000); const white = await dotOf(0), lWhite = await lightOf(white.hex);
-    ok(lDark < 0.03 && dark.r < 0.15, 'at the bottom of the slider the colour is almost black and sits near the grey centre', [lDark, dark.r]);
-    ok(lWhite > 0.97 && white.r < 0.15, 'at the top it is almost white, also near the centre', [lWhite, white.r]);
-    await setSlider(0, 450); const mid = await dotOf(0);
-    ok(Math.abs(mid.r - d0.r) < 0.12 && angDiff(mid.a, d0.a) < 2, 'coming back from the extremes the colour returns toward its original place on the wheel (the place asked for is remembered)', [mid, d0]);
-
-    // dragging on the wheel never changes the brightness
-    const gW = await geom2(); let [dx, dy] = [gW.left + gW.pos[0][0] * gW.scale, gW.top + gW.pos[0][1] * gW.scale];
-    const sliderBefore = (await slot(0)).value;
-    await page.mouse.move(dx, dy); await page.mouse.down(); await page.mouse.move(dx + 60, dy + 80, { steps: 5 }); await page.mouse.move(dx - 40, dy + 160, { steps: 5 }); await page.mouse.up();
-    const dragged = await slot(0), lDragged = await lightOf(dragged.pick.hex);
-    ok(dragged.value === sliderBefore && Math.abs(dragged.pick.v - sliderBefore / 1000) < 1e-9 && Math.abs(lDragged - sliderBefore / 1000) < 0.012, 'dragging on the wheel leaves the slider where it is, and the colour keeps that brightness', [sliderBefore, dragged.value, lDragged]);
-    // and the other way round: the slider after a drag starts from where the drag put the colour
-    const dAfterDrag = await dotOf(0);
-    await setSlider(0, sliderBefore + 20);
-    const dAfterSlide = await dotOf(0);
-    ok(angDiff(dAfterDrag.a, dAfterSlide.a) < 2, 'moving the slider after a drag keeps the dragged place', [dAfterDrag.a, dAfterSlide.a]);
-
-    // a real mouse on the slider, and the keyboard
-    const sb = await ev(() => { const r = document.querySelectorAll('#slots .slot')[1].querySelector('.bright').getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, w: r.width }; });
-    await page.mouse.click(sb.x + sb.w * 0.3, sb.y);
-    const mouseSet = await slot(1);
-    ok(mouseSet.idx === -1 && mouseSet.overlay !== null && mouseSet.value > 150 && mouseSet.value < 450, 'a click on the slider track with a real mouse moves it (' + mouseSet.value + ') and makes the colour custom', mouseSet);
-    const before = mouseSet.value;
-    await ev(() => document.querySelectorAll('#slots .slot')[1].querySelector('.bright').focus());
-    await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
-    ok((await slot(1)).value === before + 2, 'arrow keys move it by one step', [before, (await slot(1)).value]);
-
-    // a preset in the menu replaces the custom colour and resets the slider; the other slots were never affected
+    // the fields
+    const f0 = await Promise.all([0, 1, 2].map(row));
+    ok(f0.map((r) => r.rgb.join(',')).join('|') === '200,38,19|252,211,0|25,0,89' && f0.every((r) => r.overlay === null && r.idx >= 0), 'each primary shows its R, G, B (0-255) beside its menu', f0.map((r) => r.rgb));
+    const attrs = await ev(() => Array.from(document.querySelectorAll('#slots .rgb input')).map((i) => [i.type, i.min, i.max, i.step]));
+    ok(attrs.length === 9 && attrs.every((a) => a.join() === 'number,0,255,1'), 'three integer fields per primary, 0 to 255', attrs[0]);
+    ok((await ev(() => document.querySelectorAll('#slots .bright').length)) === 0 && (await ev(() => !!document.getElementById('blackBright'))), 'the primaries have no brightness slider any more; the black paint keeps its own');
+    // the active primary and the picker
+    ok(f0[0].active && !f0[1].active && !f0[2].active && (await ev(() => document.querySelectorAll('#slots .slot.active').length)) === 1, 'the first primary starts as the active one (outlined)');
+    let p0 = await pk(), h0 = await hsbOf([200, 38, 19]);
+    ok(near2(p0.s, h0[1], 0.6) && near2(p0.v, h0[2], 0.6) && near2(p0.h, h0[0], 1), 'the picker shows the active primary\'s colour: its square at saturation / brightness, its strip at the hue', [p0, h0]);
+    ok(p0.sv.w === 200 && p0.sv.ht === 200 && p0.hue.ht === 200 && p0.hue.l > p0.sv.l + p0.sv.w && p0.hue.w < 40, 'a square with the hue strip on its right (Photoshop style)', [p0.sv, p0.hue]);
+    // pressing another row makes it the one the picker edits
+    await page.click('#slots .slot:nth-child(3) .swatch');
+    p0 = await pk(); h0 = await hsbOf([25, 0, 89]);
+    ok((await row(2)).active && !(await row(0)).active && near2(p0.s, h0[1], 0.6) && near2(p0.v, h0[2], 0.6) && near2(p0.h, h0[0], 1), 'pressing the third row outlines it and the picker now shows its colour', [p0, h0]);
+    // a menu change on a row that is not active does not move the picker
+    await page.select('#slots .slot:nth-child(2) select', 'Lemon Yellow Hue');
+    const pAfter = await pk(), r1 = await row(1);
+    ok(r1.rgb.join() === '255,245,115' && r1.swatch === 'rgb(255, 245, 115)' && near2(pAfter.h, p0.h, 0.01) && (await row(2)).active, 'choosing a preset in another row fills its fields and swatch, and leaves the picker alone', [r1, pAfter]);
     await page.select('#slots .slot:nth-child(2) select', 'Hansa Yellow');
-    const back2 = await slot(1);
-    ok(back2.overlay === null && back2.sel === 'Hansa Yellow' && Math.abs(back2.value - Math.round(lights[1] * 1000)) <= 1, 'choosing a preset in the menu: not custom any more, the slider shows its brightness again', back2);
-    const others2 = await Promise.all([2].map(slot));
-    ok(others2.every((x) => x.overlay === null && typeof x.pick === 'string'), 'the other slots were untouched');
-    await page.select('#slots .slot:nth-child(1) select', 'Cadmium Red Pale Hue');
 
-    // Apply with a brightness-adjusted colour
-    await setSlider(2, 700);
-    await upload(small); await click(); await waitDone();
-    const ap = await ev(() => { const st = PM.gf.ui.state, p = st.gamut.paints[2]; return { custom: p.custom, name: p.name, scatter: p.scatter, overlay: document.querySelectorAll('#slots .custom-text')[2].textContent }; });
-    ok((await msg()) === '' && (await visible('#results')) && ap.custom === true && ap.name === 'Custom ' + ap.overlay && ap.scatter > 0.003 && ap.scatter < 3, 'Apply works with a colour whose brightness was set with the slider', ap);
-    await page.select('#slots .slot:nth-child(3) select', 'Ultramarine');
+    // typing numbers (row 2 becomes the active one by the press)
+    await ev(() => { window.__d = 0; const d = PM.gf.wheel.draw; PM.gf.wheel.draw = function () { window.__d++; return d.apply(this, arguments); }; });
+    await typeInto(1, 'g', '77');
+    let r = await row(1);
+    ok(r.rgb.join() === '252,77,0' && r.idx === -1 && r.overlay === '(252, 77, 0)' && r.swatch === 'rgb(252, 77, 0)' && typeof r.pick === 'object' && r.pick.hex === '#FC4D00' && r.n === 6 && r.active, 'typing 77 in G: the colour is custom: the menu shows (252, 77, 0) with nothing selected (still six entries), the swatch follows, the row is active', r);
+    ok((await ev(() => window.__d)) >= 1 && (await ev(() => PM.gf.ui.state.wheel.canvasInfo.labels.map((l) => l.name).indexOf('Custom (252, 77, 0)'))) >= 0, 'the wheel is redrawn and names the new colour');
+    let pp = await pk(), hh = await hsbOf([252, 77, 0]);
+    ok(near2(pp.s, hh[1], 0.6) && near2(pp.v, hh[2], 0.6) && near2(pp.h, hh[0], 1), 'and the picker moved to it', [pp, hh]);
+    await typeInto(1, 'g', '1'); const t1 = (await row(1)).rgb.join();
+    await typeInto(1, 'g', '128'); const t3 = await row(1);
+    ok(t1 === '252,1,0' && t3.rgb.join() === '252,128,0' && t3.pick.hex === '#FC8000', 'a number is taken as it is typed (1, then 128)', [t1, t3.rgb]);
+    await typeInto(1, 'b', '300');
+    let rc = await row(1);
+    ok(rc.rgb[2] === '255' && rc.pick.hex === '#FC80FF', 'a number above 255 becomes 255', rc.rgb);
+    await typeInto(1, 'b', '-5');
+    rc = await row(1);
+    ok(rc.rgb[2] === '0' && rc.pick.hex === '#FC8000', 'a negative number becomes 0', rc.rgb);
+    await typeInto(1, 'r', '12.7');
+    rc = await row(1);
+    ok(Number.isInteger(Number(rc.rgb[0])) && rc.rgb[0] === '12', 'only whole numbers count (12.7 is taken as 12)', rc.rgb);
+    await page.click(field(1, 'r')); await page.$eval(field(1, 'r'), (el) => el.select()); await page.keyboard.press('Backspace');
+    const emptyNow = await row(1);
+    ok(emptyNow.rgb[0] === '' && emptyNow.pick.hex === '#0C8000', 'an emptied field changes nothing while it is empty', emptyNow);
+    await page.keyboard.press('Tab');
+    ok((await row(1)).rgb[0] === '12', 'and gets the colour\'s number back when it is left');
+
+    // the picker: square, strip, keys; the colour is custom, fields and menu follow
+    await typeInto(1, 'r', '252'); await typeInto(1, 'g', '77'); await typeInto(1, 'b', '0');
+    let g = await pk();
+    await page.mouse.click(g.sv.l + g.sv.w * 0.25, g.sv.t + g.sv.ht * 0.4);
+    pp = await pk(); r = await row(1);
+    const want1 = await rgbOfHsb([pp.h, 25, 60]);
+    ok(near2(pp.s, 25, 0.6) && near2(pp.v, 60, 0.6) && r.rgb.join() === want1.join() && r.idx === -1 && r.overlay === '(' + want1.join(', ') + ')' && r.swatch === 'rgb(' + want1.join(', ') + ')', 'a click in the square sets saturation 25 / brightness 60 of the current hue: the fields, the menu text and the swatch follow', [pp, r, want1]);
+    await page.mouse.click(g.hue.l + g.hue.w / 2, g.hue.t + g.hue.ht * 0.5);
+    pp = await pk(); r = await row(1);
+    const want2 = await rgbOfHsb([180, 25, 60]);
+    ok(near2(pp.h, 180, 1) && near2(pp.s, 25, 0.6) && r.rgb.join() === want2.join(), 'a click half way down the hue strip gives hue 180 with the same saturation and brightness', [pp, r, want2]);
+    await page.mouse.move(g.sv.l + g.sv.w * 0.6, g.sv.t + g.sv.ht * 0.5); await page.mouse.down(); await page.mouse.move(g.sv.l + g.sv.w * 0.5, g.sv.t + g.sv.ht * 1.4, { steps: 5 }); await page.mouse.up();
+    pp = await pk(); r = await row(1);
+    ok(r.rgb.join() === '0,0,0' && near2(pp.v, 0, 0.01) && near2(pp.h, 180, 1), 'dragging below the square gives black, and the hue handle stays where it was', [pp, r.rgb]);
+    await page.mouse.click(g.sv.l + g.sv.w * 0.5, g.sv.t + g.sv.ht * 0.5);
+    r = await row(1); const want3 = await rgbOfHsb([180, 50, 50]);
+    ok(r.rgb.join() === want3.join(), 'and coming back up gives the colour of that hue again, not a grey', [r.rgb, want3]);
+    await page.focus('.pk-sv'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    ok(near2((await pk()).s, 52, 0.6), 'arrow keys on the square change the saturation by 1 each', (await pk()).s);
+    await page.focus('.pk-hue'); await page.keyboard.press('ArrowDown');
+    ok(near2((await pk()).h, 181, 0.6), 'and on the strip the hue', (await pk()).h);
+
+    // a menu choice on the active row moves the picker and drops the custom colour; the same entry it came from works too
+    await page.select('#slots .slot:nth-child(2) select', 'Hansa Yellow');
+    r = await row(1); pp = await pk(); const hHansa = await hsbOf([252, 211, 0]);
+    ok(r.overlay === null && r.value === 'Hansa Yellow' && r.rgb.join() === '252,211,0' && typeof r.pick === 'string' && near2(pp.h, hHansa[0], 1) && near2(pp.s, hHansa[1], 0.6), 'choosing a preset (the one the row started on) works: the fields and the picker show it again', [r, pp]);
+
+    // the colour wheel is only a display
+    const dots = await ev(() => { const c = document.getElementById('wheelCanvas'), rc = c.getBoundingClientRect(), L = PM.gf.ui.state.wheel.canvasInfo; return { left: rc.left, top: rc.top, scale: rc.width / L.width, pos: L.positions }; });
+    const dx = dots.left + dots.pos[2][0] * dots.scale, dy = dots.top + dots.pos[2][1] * dots.scale;
+    await page.mouse.move(dx, dy);
+    const cur = await ev(() => document.getElementById('wheelCanvas').style.cursor + '|' + getComputedStyle(document.getElementById('wheelCanvas')).touchAction);
+    await page.mouse.down(); await page.mouse.move(dx - 60, dy + 50, { steps: 5 }); await page.mouse.up();
+    const after = await Promise.all([0, 1, 2].map(row));
+    ok(after.every((x) => x.overlay === null && typeof x.pick === 'string') && cur === '|auto', 'dragging a dot on the wheel changes nothing: no grab cursor, no touch capture, no colour changed', [cur, after.map((x) => x.pick)]);
+    const ring = await ev(() => { const st = PM.gf.ui.state.wheel, L = st.canvasInfo, p = L.positions[1], ctx = document.getElementById('wheelCanvas').getContext('2d'), d = ctx.getImageData(Math.round((p[0] + 13) * L.dpr), Math.round(p[1] * L.dpr), 1, 1).data; return [d[0], d[1], d[2]]; });
+    ok(ring[2] > 140 && ring[0] < 90, 'the wheel rings the primary the picker is editing (a blue circle round the second dot)', ring);
+
+    // duplicates typed in, and Apply with a typed colour
+    await upload(small);
+    await typeInto(2, 'r', '252'); await typeInto(2, 'g', '211'); await typeInto(2, 'b', '0');
+    await click();
+    ok(/different/.test(await msg()), 'a colour typed to equal another primary is reported when applying', await msg());
+    await typeInto(2, 'r', '90'); await typeInto(2, 'g', '120'); await typeInto(2, 'b', '30');
+    await click(); await waitDone();
+    const done = await ev(() => { const st = PM.gf.ui.state, p = st.gamut.paints[2]; return { custom: p.custom, name: p.name, scatter: p.scatter, hex: p.hex, applied: st.applied.primaries[2] }; });
+    ok((await msg()) === '' && (await visible('#results')) && done.custom === true && done.name === 'Custom (90, 120, 30)' && done.hex === '#5A781E' && done.scatter > 0.003 && done.scatter < 3 && done.applied.hex === '#5A781E', 'Apply with a colour typed as R G B builds a custom paint of exactly that colour', done);
+    for (let i = 0; i < 3; i++) await page.select('#slots .slot:nth-child(' + (i + 1) + ') select', ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'][i]);
     ok(errors.length === 0, 'no errors', errors);
   }
 
@@ -501,8 +414,8 @@ const picture = (w, h) => (x, y) => {
     ok(r0.swatch === 'rgb(41, 36, 33)' && r0.opacity === 1, 'a leading box shows the black paint\'s colour');
     ok(!r0.disabled && r0.max === 500 && Math.abs(r0.bright - Math.round(lBlack * 1000)) <= 1, 'the slider is on and shows how dark the black is (the black\'s own lightness, ' + (lBlack).toFixed(2) + ')', r0);
     // same shape as the primaries: swatch, menu, slider in one row; sliders line up
-    const lay = await ev(() => { const g = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, width: r.width, top: r.top, bottom: r.bottom }; }, p = document.querySelectorAll('#slots .slot')[2], b = document.getElementById('blackRow').querySelector('.slot'); return { pSw: g(p.querySelector('.swatch')), bSw: g(b.querySelector('.swatch')), pSel: g(p.querySelector('select')), bSel: g(b.querySelector('select')), pBr: g(p.querySelector('.bright')), bBr: g(b.querySelector('.bright')), pBottom: g(p).bottom, bTop: g(b).top }; });
-    ok(Math.abs(lay.pSw.left - lay.bSw.left) < 1 && Math.abs(lay.pSw.width - lay.bSw.width) < 1 && Math.abs(lay.pSel.left - lay.bSel.left) < 1 && Math.abs(lay.pSel.width - lay.bSel.width) < 1 && Math.abs(lay.pBr.left - lay.bBr.left) < 1 && lay.bTop >= lay.pBottom, 'the black row lines up with the primaries below them: same swatch, menu and slider columns', lay);
+    const lay = await ev(() => { const g = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, width: r.width, top: r.top, bottom: r.bottom }; }, p = document.querySelectorAll('#slots .slot')[2], b = document.getElementById('blackRow').querySelector('.slot'); return { pSw: g(p.querySelector('.swatch')), bSw: g(b.querySelector('.swatch')), pSel: g(p.querySelector('select')), bSel: g(b.querySelector('select')), pBr: g(p.querySelector('.rgb')), bBr: g(b.querySelector('.bright')), pBottom: g(p).bottom, bTop: g(b).top }; });
+    ok(Math.abs(lay.pSw.left - lay.bSw.left) < 1 && Math.abs(lay.pSw.width - lay.bSw.width) < 1 && Math.abs(lay.pSel.left - lay.bSel.left) < 1 && Math.abs((lay.pSel.left + lay.pSel.width) - (lay.bBr.left + lay.bBr.width)) < 1 && lay.bTop >= lay.pBottom, 'the black row lines up with the primaries above it: same swatch and menu columns, its slider ends where their menus end', lay);
 
     // moving the slider: a black of another darkness
     await setBlackSlider(0);
@@ -576,14 +489,14 @@ const picture = (w, h) => (x, y) => {
   section('layout on a phone');
   {
     await page.setViewport({ width: 375, height: 800, isMobile: true, hasTouch: true });
-    ok((await visible('#wheelFig')) && !(await visible('#results')) && (await box('#wheelFig')).top >= (await box('#inputs')).bottom - 1, 'on a phone the wheel is there from the start, under the inputs');
+    ok((await visible('#wheelFig')) && !(await visible('#results')) && (await box('#wheelFig')).top >= (await box('#pickerCol')).bottom - 1, 'on a phone the wheel is there from the start, under the picker');
     await upload(small); await click(); await waitDone(); // (changing the viewport type reloads the page, so apply again)
     ok((await visible('#results')) && (await visible('#wheelFig')), 'results shown on the phone layout');
     const m = await ev(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, wheel: document.getElementById('wheelCanvas').getBoundingClientRect().width, out: document.getElementById('outCanvas').getBoundingClientRect().width }));
     const st = await Promise.all(['#origFig', '#outFig'].map(box));
     ok(st[1].top > st[0].bottom - 1, 'on a phone the original and the output stack', st);
-    const [pw, pi] = await Promise.all(['#wheelFig', '#inputs'].map(box));
-    ok(pw.top >= pi.bottom - 1 && pw.left < 30, 'on a phone the wheel goes under the inputs', [pw, pi]);
+    const [pw, pc, pk, ct] = await Promise.all(['#wheelFig', '#colors', '#pickerCol', '#controls'].map(box));
+    ok(pc.bottom - 1 <= pk.top && pk.bottom - 1 <= pw.top && pw.bottom - 1 <= ct.top && pw.left < 30, 'on a phone the paints, the picker, the wheel and then the image controls stack in that order', [pc, pk, pw, ct]);
     ok(m.sw <= m.iw + 1, 'no sideways scrolling at 375 px', m);
     ok(m.out > 100 && m.wheel > 100 && m.out <= m.iw && m.wheel <= m.iw, 'images and wheel fit the width', m);
     await page.screenshot({ path: SHOTS + '/phone.png', fullPage: true });

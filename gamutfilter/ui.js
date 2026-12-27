@@ -1,6 +1,7 @@
 // Page controller of gamutfilter.html: inputs -> selection (plain data) -> pipeline -> results. DOM only; the work is done by
 // PM.gf.sources / imageio / engine / wheel. The Original/Output images always describe the selection that was applied (a menu
-// changed afterwards does not touch them until the next click); the colour wheel is a live view of the current menus.
+// changed afterwards does not touch them until the next click). The colour wheel is a live view of the three primaries (it cannot be
+// operated); the colour picker next to it edits the ACTIVE primary (the row last pressed or focused), linked with that row's menu and R, G, B fields.
 (function () {
   const PM = (window.PM = window.PM || {});
   const gf = (PM.gf = PM.gf || {});
@@ -31,6 +32,9 @@
       slots.push(slot);
       $('slots').appendChild(slot.element);
     }
+    let active = 0;
+    const picker = gf.picker.create({ onChange: (hsb) => slots[active].setHsb(hsb) }); // the picker edits the active primary
+    $('pickerCol').appendChild(picker.element);
     const blackPreset = source.blackColor ? source.blackColor() : null;
     const blackSlot = gf.inputs.blackMenu({ preset: blackPreset, on: cfg.defaultBlack });
     $('blackRow').appendChild(blackSlot.element);
@@ -39,7 +43,7 @@
     toneSel.value = cfg.toneMode;
     if (fatal) { say(fatal); applyBtn.disabled = true; }
 
-    // The wheel is a live view of the CURRENT menus (the images below describe the applied selection).
+    // The wheel is a live view of the CURRENT colours (the images below describe the applied selection); it is not interactive.
     function drawWheel() {
       if (fatal) return;
       const colors = slots.map((sl) => sl.getColor()).filter(Boolean);
@@ -47,20 +51,23 @@
       const primaries = colors.map((c) => ({ name: c.name, hex: c.hex, hs: c.hs }));
       const picked = colors.map((c) => c.id).filter(Boolean);
       const others = catalog.filter((c) => picked.indexOf(c.id) < 0).map((c) => ({ name: c.name, hex: c.hex })); // every colour not selected: a dot, no lines
-      const lay = gf.wheel.draw($('wheelCanvas'), primaries, { others });
+      const lay = gf.wheel.draw($('wheelCanvas'), primaries, { others, active });
       // no caption normally; only a warning when the three colours cover no area of the wheel (a colour twice, or all on one line)
       $('wheelInfo').textContent = lay.region.degenerate ? 'These colours lie on one line (or on one point) of the wheel, so they cover no area.' : '';
       $('wheelInfo').hidden = !lay.region.degenerate;
       state.wheel = lay;
     }
-    slots.forEach((sl) => sl.onChange(drawWheel));
-    // dragging a selected dot on the wheel sets that slot to the colour under the pointer (brightness kept)
-    gf.wheelinput.attach($('wheelCanvas'), {
-      info: () => state.wheel && state.wheel.canvasInfo,
-      dots: () => slots.map((sl) => ({ v: sl.getColor().v })),
-      onDrag: (i, colour) => slots[i].setCustom(colour),
+    function activate(i) {
+      active = i;
+      slots.forEach((sl, k) => sl.setActive(k === i));
+      picker.set(slots[i].getHsb());
+      drawWheel();
+    }
+    slots.forEach((sl, i) => {
+      sl.onChange(() => { if (i === active) picker.set(sl.getHsb()); drawWheel(); }); // a menu choice or typed numbers move the picker too
+      sl.onActivate(() => { if (active !== i) activate(i); });
     });
-    if (fatal) wheelFig.hidden = true; else drawWheel();
+    if (fatal) { wheelFig.hidden = true; $('pickerCol').hidden = true; } else activate(0);
 
     function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: blackSlot.getBlack() }; }
 
