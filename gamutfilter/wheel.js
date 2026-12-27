@@ -263,12 +263,14 @@
     return canvasCache.get(key);
   }
 
-  // canvas: the page's <canvas>. Draws a (size + 2 * side margin) wide picture so the names fit beside the wheel.
+  // canvas: the page's <canvas>. Draws a (size + left margin + right margin) wide picture: names go on the outer side of their dot, and the margin on the
+  // right is wide enough for them; the left one is narrow (less white space between the wheel and what is to its left), so a name that would not fit on the
+  // left of its dot is put on its right instead (over the disc, with a white outline).
   // opts: { size (CSS px), dim, space, active (index of the primary to ring), others: [{ name, hex }] (colours that are not selected: small dots without lines) }. Composition: the dimmed layer, then the full-strength layer replacing it inside the triangle (clipped, so the
   // canvas anti-aliases the edge), then the three lines, the dots and the names. Returns the layout (with .canvasInfo for tests).
   function draw(canvas, primaries, opts) {
     const o = Object.assign({ size: gf.config.wheelSize, dim: gf.config.wheelDim, space: defaultSpace() }, opts || {});
-    const lay = layout(primaries, o.space), size = o.size, padX = 130, padY = 28, W = size + 2 * padX, H = size + 2 * padY;
+    const lay = layout(primaries, o.space), size = o.size, padX = 24, padR = 130, padY = 28, W = padX + size + padR, H = size + 2 * padY;
     const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1)), D = size * dpr;
     if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
     canvas.style.width = W + 'px';
@@ -318,6 +320,7 @@
       ctx.font = font;
       const len = Math.hypot(q.x, q.y) || 1, dx = q.x / len, dy = -q.y / len, w = ctx.measureText(q.name).width;
       let tx = p[0] + dx * gap + (dx >= 0 ? 0 : -w), ty = p[1] + dy * gap;
+      if (tx < 4) tx = p[0] + Math.abs(dx) * gap; // no room on the left of the dot: to its right
       tx = Math.max(4, Math.min(W - 4 - w, tx)); ty = Math.max(10, Math.min(H - 10, ty));
       return { name: q.name, x: tx, y: ty - 8, w, h: 16, font };
     };
@@ -331,7 +334,7 @@
       ctx.fillStyle = it.fixed ? '#111' : '#666'; ctx.fillText(it.name, it.x, it.y + 8);
     });
     lay.others = others;
-    lay.canvasInfo = { width: W, height: H, padX, padY, size, dpr, cx, cy, R, positions: pos, otherPositions: opos, labels: items.map((it) => ({ name: it.name, x: it.x, y: it.y, w: it.w, h: it.h, fixed: it.fixed, hidden: !!it.hidden })) };
+    lay.canvasInfo = { width: W, height: H, padX, padR, padY, size, dpr, cx, cy, R, positions: pos, otherPositions: opos, labels: items.map((it) => ({ name: it.name, x: it.x, y: it.y, w: it.w, h: it.h, fixed: it.fixed, hidden: !!it.hidden })) };
     return lay;
   }
 
