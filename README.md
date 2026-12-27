@@ -7,7 +7,7 @@ Made to help who enjoyed painting in digital, have some idea when they pick up a
 but yet do not know how to mix the paints to get what they desire. 
 This is not a scientific tool but a toy/helper to build intuition. Read more in Limitation and Notes sections. 
 
-- `gamutfilter.html`: An image filter based on approximation of the [gamut masking method by Jame Gurney](https://www.youtube.com/watch?v=qfE4E5goEIc). 
+- `gamutfilter.html`: An image filter based on approximation of the [gamut masking method by James Gurney](https://www.youtube.com/watch?v=qfE4E5goEIc). 
 Given an input image, three primary colors and the option to add black paint, the tool 
 computes an reconstruction as close to the original as possible using only the 
 colors reachable from those base colors.   
@@ -45,12 +45,14 @@ the program simply computes the best combo whenever user picks a color.
 
 ## gamutfilter
 
-The interface goes from left to right, top to bottom. Should be self-explaining. 
+The interface goes from left to right, top to bottom. Should be self-explaining (demo image adapted from, again, [James Gurney's demo vid](https://www.youtube.com/watch?v=qfE4E5goEIc)):
+
+![Screenshot showing the entire interface of gamutfilter](assets/gamut.png)
 
 # Limitation of paintmixer, and notes on pigments and the choice of primary hex and scatter values
 
 Many colors are not reachable using these primaries plus w/b. 
-The program will try to present the closest possible combo as the answer.  
+The program will try to present the closest possible combo as the answer.
 However, the current scoring method may not be the most desirable or of practical help.
 For example, a vibrant purple will be approximated by ultramarine plus white
 but reporting a dull purple might be more useful.

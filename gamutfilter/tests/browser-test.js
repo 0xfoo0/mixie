@@ -80,18 +80,27 @@ const picture = (w, h) => (x, y) => {
     ok(await ev(() => document.getElementById('blackSel').value === 'include' && !document.getElementById('blackBright').disabled), 'black paint is included by default (menu on "Include black paint", slider enabled)');
     ok(!(await ev(() => /white/i.test(document.getElementById('colors').textContent + document.getElementById('controls').textContent))), 'white is not mentioned in the inputs');
     ok(await ev(() => document.getElementById('file').type === 'file' && !document.getElementById('file').multiple), 'one file input');
-    const [s, bl, fi, bt] = await Promise.all(['#slots', '#blackRow', '#file', '#applyBtn'].map(box));
-    ok(s.bottom <= fi.top + 1 && fi.bottom <= bt.top + 1, 'order: colours, then file, then the button', [s.top, fi.top, bt.top]);
+    const [s, bl, fi, bt] = await Promise.all(['#slots', '#blackRow', '#pickBtn', '#applyBtn'].map(box));
+    ok(s.bottom <= fi.top + 1 && fi.left + fi.width <= bt.left + 1 && Math.abs((fi.top + fi.bottom) / 2 - (bt.top + bt.bottom) / 2) < 25, 'order: colours, then the "Pick image" button with the Apply button to its right, level with it', [s.top, fi, bt]);
     const slotBoxes = await ev(() => Array.from(document.querySelectorAll('#slots .slot')).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.bottom]; }));
     ok(slotBoxes.length === 3 && slotBoxes.every((b, i) => i === 0 || (Math.abs(b[0] - slotBoxes[0][0]) < 1 && b[1] >= slotBoxes[i - 1][2] - 1)), 'the three colour menus are stacked, one under the other', slotBoxes);
     ok((await ev(() => document.getElementById('applyBtn').textContent)) === 'Apply Gamut Filter', 'button label');
+    // no captions above the brightness menu and the image picker; "Pick image" is a light orange button of the Apply button's size; the file name is small, under it
+    ok(!(await ev(() => !!document.querySelector('#controls label[for]'))) && (await ev(() => document.getElementById('toneSel').getAttribute('aria-label'))) === 'Brightness', 'no "Brightness" or "Image" caption (the menu keeps an accessible name)');
+    const pk0 = await ev(() => { const b = document.getElementById('pickBtn'), a = document.getElementById('applyBtn'), f = document.getElementById('file'), cs = getComputedStyle(b), rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect(), rf = f.getBoundingClientRect(); return { text: b.textContent, bg: cs.backgroundColor.match(/\d+/g).map(Number), apply: getComputedStyle(a).backgroundColor.match(/\d+/g).map(Number), w: [rb.width, ra.width], h: [rb.height, ra.height], fileHidden: rf.width <= 1 && rf.height <= 1, name: document.getElementById('fileName').textContent }; });
+    ok(pk0.text === 'Pick image' && pk0.fileHidden, 'the image button says "Pick image"; the native file input is hidden', pk0);
+    ok(Math.abs(pk0.w[0] - pk0.w[1]) < 1 && Math.abs(pk0.h[0] - pk0.h[1]) < 1, 'and is exactly the size of the Apply button', pk0);
+    ok(pk0.bg[0] > 230 && pk0.bg[1] > 170 && pk0.bg[1] < 215 && pk0.bg[2] > 100 && pk0.bg[2] < 170 && pk0.bg[0] > pk0.bg[1] && pk0.bg[1] > pk0.bg[2], 'in a light orange', pk0.bg);
+    ok(pk0.name === '', 'no file name before an image is picked');
+    const opened = await ev(() => { let n = 0; const f = document.getElementById('file'); f.addEventListener('click', (e) => { n++; e.preventDefault(); }, { once: true }); document.getElementById('pickBtn').click(); return n; });
+    ok(opened === 1, 'the button opens the file chooser');
     ok(!(await visible('#results')), 'no images before the first click');
     ok(await visible('#wheelFig'), 'the colour wheel is visible from the start');
     const w0 = await ev(() => { const c = document.getElementById('wheelCanvas'), x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let drawn = 0; for (let i = 3; i < x.length; i += 4) if (x[i] > 0) drawn++; return { w: c.width, h: c.height, drawn, pts: PM.gf.ui.state.wheel.points.map((p) => p.name) }; });
     ok(w0.w > 300 && w0.drawn > 50000 && w0.pts.join() === 'Cadmium Red Pale Hue,Hansa Yellow,Ultramarine', 'it is drawn for the default colours before any click', w0);
     const wb = await box('#wheelFig'), ib = await box('#colors'), pkb = await box('#pickerCol'), cb = await box('#controls');
     ok(ib.left + ib.width <= pkb.left + 1 && pkb.left + pkb.width <= wb.left + 1 && Math.abs(wb.top - ib.top) < 40 && Math.abs(pkb.top - ib.top) < 40, 'three columns, level: the paints, the colour picker, the colour wheel (in that order, left to right)', [ib, pkb, wb]);
-    ok(cb.top >= Math.max(ib.top + ib.height, pkb.top + pkb.height, wb.top + wb.height) - 1, 'and the brightness menu, the image and the button are below all three', [cb, ib, pkb, wb]);
+    ok(cb.top >= ib.top + ib.height - 1 && cb.top - (ib.top + ib.height) < 40 && Math.abs(cb.left - ib.left) < 1 && cb.left + cb.width >= pkb.left + pkb.width - 1, 'and the controls (black paint, brightness, image, button) follow the paints closely: under them, less than 40 px apart, as wide as the paints and the picker together', [cb, ib, pkb, wb]);
     ok(await ev(() => getComputedStyle(document.getElementById('wheelFig')).borderLeftWidth === '1px'), 'a thin vertical line separates the picker from the wheel');
     ok(!(await visible('#progress')) && !(await visible('#message')), 'no progress or message at the start');
   }
@@ -121,6 +130,10 @@ const picture = (w, h) => (x, y) => {
   section('apply: a small image, the full flow');
   const small = writePng(path.join(TMP, 'small.png'), 300, 200, picture(300, 200));
   await upload(small);
+  {
+    const fn = await ev(() => { const n = document.getElementById('fileName'), r = n.getBoundingClientRect(), b = document.getElementById('pickBtn').getBoundingClientRect(); return { text: n.textContent, size: parseFloat(getComputedStyle(n).fontSize), below: r.top >= b.bottom - 1, left: Math.abs(r.left - b.left) < 2 }; });
+    ok(fn.text === 'small.png' && fn.size <= 13 && fn.below && fn.left, 'after picking, the file name is shown in small type under the "Pick image" button', fn);
+  }
   await ev(() => { window.__prog = []; const p = document.getElementById('progress'); new MutationObserver(() => window.__prog.push(p.hidden ? 'hidden' : 'shown')).observe(p, { attributes: true }); });
   const t0 = Date.now();
   await click();
@@ -219,12 +232,12 @@ const picture = (w, h) => (x, y) => {
   section('the inputs do not move while working, the wheel has no title');
   {
     ok(!(await ev(() => !!document.querySelector('#wheelFig h2, #wheelFig figcaption:not([hidden])'))), 'no title and no description on the wheel');
-    const idle = await box('#controls'), wheelIdle = await box('#wheelFig'), colsIdle = await box('#colors');
+    const idle = await box('#controls'), wheelIdle = await box('#wheelFig'), colsIdle = await box('#colors'), btIdle = await box('#applyBtn');
     // freeze the work half way with a long status text and a full progress bar, and look at the layout
     await ev(() => { const p = document.getElementById('progress'); p.hidden = false; p.value = 0.5; document.getElementById('status').textContent = 'Preparing the paints... 50% and then some very long text that could easily make a row wider than the column it lives in'; });
     const busy = await box('#controls'), wheelBusy = await box('#wheelFig'), pr = await box('#progress'), bt = await box('#applyBtn'), colsBusy = await box('#colors');
     ok(Math.abs(busy.width - idle.width) < 1 && Math.abs(wheelBusy.left - wheelIdle.left) < 1 && Math.abs(colsBusy.width - colsIdle.width) < 1 && Math.abs(wheelBusy.top - wheelIdle.top) < 1, 'the controls keep their width and the paints, picker and wheel stay put while the progress bar shows', [idle.width, busy.width, wheelIdle.left, wheelBusy.left]);
-    ok(pr.left >= bt.left + bt.width - 1 && pr.left + pr.width <= busy.left + busy.width + 1 && pr.width > 40, 'the progress bar sits right of the button, inside the inputs column', [pr, bt, busy]);
+    ok(pr.top >= bt.bottom - 1 && pr.left >= busy.left - 1 && pr.left + pr.width <= busy.left + busy.width + 1 && pr.width > 150 && Math.abs(bt.top - btIdle.top) < 1, 'the progress bar sits under the button row, inside the controls, and the button does not move', [pr, bt, busy]);
     await ev(() => { document.getElementById('progress').hidden = true; document.getElementById('status').textContent = ''; });
   }
 
@@ -274,7 +287,7 @@ const picture = (w, h) => (x, y) => {
     ok(opts.map((o) => o[0]).join() === 'none,compress,stretch' && opts.map((o) => o[1]).join('|') === "Closest colour only|Keep shadows and highlights|Use the paints' full range", 'the menu offers the three modes, one choice', opts);
     ok(await ev(() => document.getElementById('toneSel').value === 'stretch' && document.getElementById('toneSel').tagName === 'SELECT'), 'a drop-down, defaulting to the full range (stretch)');
     const [sel, col, lab] = await Promise.all(['#toneSel', '#controls', '#blackRow'].map(box));
-    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.top > lab.bottom - 1 && sel.bottom <= (await box('#file')).top, 'it sits in the controls below the paints, above the file input', [sel, col]);
+    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.left >= lab.left + lab.width - 1 && sel.top < lab.bottom && sel.bottom > lab.top && sel.bottom <= (await box('#pickBtn')).top, 'it sits right of the black paint row (level with it), above the image row', [sel, lab, col]);
     ok(await ev(() => PM.gf.ui.state.options.tone === 'stretch'), 'the applied options record the mode');
     ok(/Brightness/.test(await ev(() => document.getElementById('stats').textContent)), 'the stats line says what the brightness fit did');
     // a grey ramp through a light trio without black: the shadows collapse unless the fit is on

@@ -136,6 +136,9 @@
         state.busy = false; applyBtn.disabled = !!fatal;
       }
     }
+    // the real file input is hidden: the button opens it, and the chosen file's name is shown under the button
+    $('pickBtn').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', () => { const f = $('file').files && $('file').files[0]; $('fileName').textContent = f ? f.name : ''; $('fileName').title = f ? f.name : ''; });
     applyBtn.addEventListener('click', apply);
     gf.ui.selection = selection;
   }

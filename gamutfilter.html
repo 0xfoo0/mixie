@@ -14,31 +14,30 @@
     <div class="top">
       <section id="colors" aria-label="Paints">
         <div id="slots" class="slots"></div>
-        <div id="blackRow" class="slots"></div>
       </section>
       <section id="pickerCol" aria-label="Colour picker for the highlighted primary"></section>
       <figure id="wheelFig">
         <canvas id="wheelCanvas" aria-label="Colour wheel showing where the three primaries are"></canvas>
         <figcaption id="wheelInfo" hidden></figcaption>
       </figure>
-    </div>
-
-    <section id="controls" aria-label="Image">
-      <div class="field">
-        <label for="toneSel">Brightness</label>
-        <select id="toneSel"></select>
-      </div>
-      <div class="field">
-        <label for="file">Image</label>
-        <input type="file" id="file" accept="image/*">
-      </div>
-      <div class="actions">
-        <button type="button" id="applyBtn">Apply Gamut Filter</button>
+      <section id="controls" aria-label="Black paint, brightness and image">
+        <div class="ctl-row">
+          <div id="blackRow" class="slots"></div>
+          <select id="toneSel" aria-label="Brightness"></select>
+        </div>
+        <div class="ctl-row">
+          <div class="pick">
+            <button type="button" id="pickBtn">Pick image</button>
+            <input type="file" id="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-label="Image file">
+            <span id="fileName"></span>
+          </div>
+          <button type="button" id="applyBtn">Apply Gamut Filter</button>
+        </div>
         <progress id="progress" max="1" value="0" hidden></progress>
         <span id="status" role="status"></span>
-      </div>
-      <p id="message" class="message" role="alert" hidden></p>
-    </section>
+        <p id="message" class="message" role="alert" hidden></p>
+      </section>
+    </div>
 
     <section id="results" aria-label="Results" hidden>
       <div class="pair">

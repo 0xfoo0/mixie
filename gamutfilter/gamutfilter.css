@@ -5,13 +5,24 @@ h1 { font-size: 24px; margin: 0 0 8px; }
 h2 { font-size: 17px; margin: 0 0 8px; }
 .lead { margin: 0 0 20px; color: #444; }
 
-/* top row: the paints (menus, R G B fields), the colour picker, a divider, the colour wheel */
-.top { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
-#colors { flex: 0 0 330px; max-width: 100%; display: flex; flex-direction: column; gap: 14px; }
-#pickerCol { flex: 0 0 auto; }
-#wheelFig { flex: 1 1 360px; min-width: 0; border-left: 1px solid #d0d0d0; padding-left: 28px; } /* the divider */
-/* below that: brightness menu, image, button; its width is fixed so progress text can never widen it */
-#controls { display: flex; flex-direction: column; gap: 14px; width: 372px; max-width: 100%; margin-top: 26px; }
+/* top block, a grid: the paints (menus, R G B fields), the colour picker, a divider, the colour wheel. Under the paints and the picker (the picker is only 200 px tall,
+   so there is room beside the black row) one block of controls: black paint | brightness menu, then image | Apply button, then progress. The picker and the wheel
+   are as tall as both rows together, so the controls follow the paints closely instead of waiting for the end of the (taller) wheel. */
+.top { display: grid; grid-template-columns: 330px auto minmax(360px, 1fr); grid-template-rows: auto 1fr; column-gap: 28px; row-gap: 22px; align-items: start;
+  grid-template-areas: "colors picker wheel" "controls controls wheel"; }
+#colors { grid-area: colors; display: flex; flex-direction: column; gap: 14px; }
+#pickerCol { grid-area: picker; }
+#wheelFig { grid-area: wheel; min-width: 0; border-left: 1px solid #d0d0d0; padding-left: 28px; align-self: stretch; } /* the divider, as tall as the block */
+#controls { grid-area: controls; display: flex; flex-direction: column; gap: 14px; width: 0; min-width: 100%; } /* it fills the grid area but adds nothing to the columns' width, so progress text can never widen them */
+.ctl-row { display: grid; grid-template-columns: 330px minmax(0, 1fr); column-gap: 28px; align-items: end; } /* the same columns as the paints and the picker above */
+.ctl-row > * { min-width: 0; }
+.ctl-row { align-items: start; }
+/* "Pick image" and "Apply Gamut Filter" are the same size; the real file input is hidden (the button opens it) and the chosen file's name is shown small under the button */
+.ctl-row button { width: 184px; height: 40px; padding: 0 12px; }
+#pickBtn { background: #fbc98b; border-color: #e39a47; color: #4a2b05; }
+#pickBtn:hover:not(:disabled) { background: #f8b96d; }
+#fileName { display: block; margin-top: 4px; min-height: 1.3em; font-size: 12px; line-height: 1.3; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .slots { display: flex; flex-direction: column; gap: 12px; }
 .slot { display: grid; grid-template-columns: auto 1fr 76px; column-gap: 8px; row-gap: 4px; align-items: center; min-width: 230px; }
 .slot.primary { grid-template-columns: auto 1fr; padding: 4px; margin: -4px; border-radius: 6px; } /* menu on the first line, R G B under it */
@@ -20,18 +31,17 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 .rgb .ch { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: #666; }
 .rgb input { width: 58px; padding: 4px 4px; font: inherit; font-size: 14px; }
 .swatch { width: 28px; height: 28px; border-radius: 4px; border: 1px solid #0003; }
-select, input[type="file"] { font: inherit; }
+select { font: inherit; }
 select { padding: 5px 6px; min-width: 0; width: 100%; max-width: 100%; }
 .check { display: flex; align-items: center; gap: 8px; }
-.field { display: flex; flex-direction: column; gap: 4px; }
-.field label { font-weight: 600; font-size: 13px; color: #555; }
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#applyBtn { justify-self: start; }
+#status:empty { display: none; }
 button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 6px; border: 1px solid #1f5a99; background: #2b6cb0; color: #fff; cursor: pointer; }
 button:hover:not(:disabled) { background: #245c96; }
 button:disabled { opacity: .55; cursor: default; }
-progress { flex: 1 1 60px; min-width: 0; max-width: 100%; height: 10px; }
-#status { flex: 1 0 100%; min-width: 0; color: #555; font-size: 13px; overflow-wrap: anywhere; }
+progress { width: 100%; max-width: 100%; height: 10px; }
+#status { min-width: 0; color: #555; font-size: 13px; overflow-wrap: anywhere; }
 .message { margin: 0; padding: 8px 12px; border-radius: 6px; background: #fdecea; color: #8a1c13; border: 1px solid #f3b5ae; }
 
 #results { margin-top: 28px; }
@@ -63,8 +73,17 @@ figcaption { margin-top: 6px; font-size: 13px; color: #555; }
 .pk-hue-h { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
 .pk-sv:focus-visible, .pk-hue:focus-visible { outline: 2px solid #2b6cb0; outline-offset: 2px; }
 
-/* narrow screens: the three columns stack; the divider moves above the wheel */
-@media (max-width: 1000px) { #wheelFig { flex-basis: 100%; border-left: 0; padding-left: 0; border-top: 1px solid #d0d0d0; padding-top: 16px; } }
+/* medium screens: the wheel goes on a row of its own below (the divider moves above it); the picker stays beside the paints */
+@media (max-width: 1000px) {
+  .top { grid-template-columns: 330px auto; grid-template-rows: auto auto auto; grid-template-areas: "colors picker" "controls controls" "wheel wheel"; }
+  #wheelFig { border-left: 0; padding-left: 0; border-top: 1px solid #d0d0d0; padding-top: 16px; margin-top: 6px; }
+}
 
-/* phones: the picker is on a row of its own; centred, so there is free space on both sides to scroll with a thumb without picking a colour */
-@media (max-width: 640px) { #pickerCol { flex: 1 0 100%; display: flex; justify-content: center; } }
+/* phones: one column: paints, picker, wheel, then the controls, each of its rows a column too. The picker is centred, so there is free space on both sides to scroll with a thumb without picking a colour */
+@media (max-width: 640px) {
+  .top { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "colors" "picker" "wheel" "controls"; row-gap: 22px; }
+  #colors { width: 330px; max-width: 100%; }
+  #controls { max-width: 372px; }
+  .ctl-row { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+  #pickerCol { display: flex; justify-content: center; }
+}
