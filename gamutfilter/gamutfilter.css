@@ -65,3 +65,6 @@ figcaption { margin-top: 6px; font-size: 13px; color: #555; }
 
 /* narrow screens: the three columns stack; the divider moves above the wheel */
 @media (max-width: 1000px) { #wheelFig { flex-basis: 100%; border-left: 0; padding-left: 0; border-top: 1px solid #d0d0d0; padding-top: 16px; } }
+
+/* phones: the picker is on a row of its own; centred, so there is free space on both sides to scroll with a thumb without picking a colour */
+@media (max-width: 640px) { #pickerCol { flex: 1 0 100%; display: flex; justify-content: center; } }

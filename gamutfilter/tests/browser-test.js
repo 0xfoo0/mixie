@@ -497,6 +497,8 @@ const picture = (w, h) => (x, y) => {
     ok(st[1].top > st[0].bottom - 1, 'on a phone the original and the output stack', st);
     const [pw, pc, pk, ct] = await Promise.all(['#wheelFig', '#colors', '#pickerCol', '#controls'].map(box));
     ok(pc.bottom - 1 <= pk.top && pk.bottom - 1 <= pw.top && pw.bottom - 1 <= ct.top && pw.left < 30, 'on a phone the paints, the picker, the wheel and then the image controls stack in that order', [pc, pk, pw, ct]);
+    const pkBox = await ev(() => { const r = document.querySelector('.pk').getBoundingClientRect(); return { left: r.left, right: innerWidth - r.right }; });
+    ok(Math.abs(pkBox.left - pkBox.right) <= 2 && pkBox.left > 20, 'on a phone the colour picker is centred, with free space on both sides to scroll by', pkBox);
     ok(m.sw <= m.iw + 1, 'no sideways scrolling at 375 px', m);
     ok(m.out > 100 && m.wheel > 100 && m.out <= m.iw && m.wheel <= m.iw, 'images and wheel fit the width', m);
     await page.screenshot({ path: SHOTS + '/phone.png', fullPage: true });
