@@ -11,7 +11,7 @@ vm.createContext(sandbox);
 const load = (f) => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
 // the page's order; js/solver.js is not on the page: the tests use it only as an independent oracle
 ['js/spectra.js', 'js/color.js', 'js/mix.js', 'js/solver.js', 'presets.js', 'js/palette.js'].forEach(load);
-['config', 'colorsource', 'metric', 'sampler', 'nearest', 'tone', 'apply', 'engine', 'downsample', 'wheel', 'imageio', 'inputs'].forEach((n) => load('gamutfilter/' + n + '.js'));
+['config', 'spectrum', 'scatter', 'customcolor', 'colorsource', 'metric', 'sampler', 'nearest', 'tone', 'apply', 'engine', 'downsample', 'wheel', 'imageio', 'inputs'].forEach((n) => load('gamutfilter/' + n + '.js'));
 const PM = sandbox.window.PM, gf = PM.gf, C = PM.color, M = PM.mix;
 
 let passed = 0, failed = 0;
@@ -483,6 +483,124 @@ function randomPixels(n, seed) {
     console.log('  (tone: 4M pixels none ' + msN + ' ms, stretch ' + msS + ' ms, analyze 2000x2000 ' + ams + ' ms; light trio no black: darkest ' + prof.darkest.toFixed(3) + ', effective ' + prof.effDark.toFixed(3) + '..' + prof.effLight.toFixed(3) + ')');
   }
 
+  section('custom colours: spectrum from a hex, scatter calibrated in the browser (no Spectral.js, no Mixbox)');
+  {
+    const SP = gf.spectrum, SC = gf.scatter, CCOL = gf.customcolor;
+    const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    // every preset colour is reproduced by its sigmoid spectrum (a single paint at weight 1 shows the paint's own colour)
+    let worst = 0, worstRes = 0;
+    for (const p of PM.paletteColors) {
+      const f = SP.fit(rgbOf(p.hex));
+      PM.SPECTRA.KS['#TMP' + p.hex.slice(1)] = f.ks;
+      const lab = M.mixDisplay(M.makeMixer([{ hex: '#TMP' + p.hex.slice(1), scatter: 1 }]), [1]).lab;
+      worst = Math.max(worst, dist(lab, C.rgbToOklab(rgbOf(p.hex)))); worstRes = Math.max(worstRes, f.residual);
+      delete PM.SPECTRA.KS['#TMP' + p.hex.slice(1)];
+    }
+    ok(worst < 0.012 && worstRes < 1e-5, 'sigmoid spectra reproduce all preset colours (the fit is exact; the small error is the same lift of channels below 6 that the shipped spectra have; worst Oklab error ' + worst.toFixed(5) + ', residual ' + worstRes.toExponential(1) + ')', [worst, worstRes]);
+    const rr = seeded(77); let bad = 0, maxRes = 0, maxIt = 0;
+    for (let i = 0; i < 300; i++) { const rgb = [Math.floor(rr() * 256), Math.floor(rr() * 256), Math.floor(rr() * 256)], f = SP.fit(rgb); maxRes = Math.max(maxRes, f.residual); maxIt = Math.max(maxIt, f.iterations); if (f.residual > 5e-4 || !f.ks.every((v) => isFinite(v) && v >= 0)) bad++; }
+    ok(bad === 0, '300 random colours: the fit converges, K/S finite and non-negative (worst residual ' + maxRes.toExponential(1) + ', up to ' + maxIt + ' iterations)', [bad, maxRes]);
+    const corners = [[0, 0, 0], [255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255], [6, 6, 6], [128, 128, 128], [1, 2, 3], [254, 254, 254]];
+    ok(corners.every((c) => SP.fit(c).residual < 2e-3), 'corners, greys and near-black/white all converge', corners.map((c) => SP.fit(c).residual.toExponential(1)).join(' '));
+    const t0 = Date.now(); for (let i = 0; i < 200; i++) SP.fit([i, 255 - i, (i * 7) % 256]); const per = (Date.now() - t0) / 200;
+    ok(per < 3, 'a fit takes under 3 ms (' + per.toFixed(2) + ' ms)', per);
+    const hx = '#3A7D44'; delete PM.SPECTRA.KS[hx];
+    const ks1 = SP.register(hx), ks2 = SP.register(hx);
+    ok(ks1 === ks2 && PM.SPECTRA.KS[hx] === ks1 && ks1.length === 38, 'register() adds the table once and returns it');
+    const presetKs = PM.SPECTRA.KS[PM.paletteColors[0].hex]; SP.register(PM.paletteColors[0].hex);
+    ok(PM.SPECTRA.KS[PM.paletteColors[0].hex] === presetKs, 'register() never replaces a shipped spectrum');
+    delete PM.SPECTRA.KS[hx];
+
+    // scatter
+    const rows = PM.paletteColors.map((p) => ({ p, c: SC.calibrate(p.hex) }));
+    ok(rows.every((r) => isFinite(r.c.scatter) && r.c.scatter > 0.003 && r.c.scatter < 3 && r.c.residual < 0.09), 'calibrated scatters are positive, finite and inside the search range, residual under 0.09', rows.map((r) => [r.p.name, +r.c.scatter.toFixed(3), +r.c.residual.toFixed(3)]));
+    ok(rows.filter((r) => !r.p.role).every((r) => { const q = r.c.scatter / r.p.scatter; return q > 0.45 && q < 2.2; }), 'the six presets re-derived without Mixbox land within a factor of 2.2 of their fitted scatter', rows.filter((r) => !r.p.role).map((r) => +(r.c.scatter / r.p.scatter).toFixed(2)));
+    ok(SC.calibrate('#3A7D44').scatter === SC.calibrate('#3A7D44').scatter && SC.calibrate('#3A7D44', { seed: 3 }).scatter > 0, 'deterministic; another seed also works');
+    const calMs = (() => { const t = Date.now(); SC.calibrate('#7A3B9C', { seed: 99 }); return Date.now() - t; })();
+    ok(calMs < 600, 'a calibration takes under 0.6 s (' + calMs + ' ms)', calMs);
+    // the scatter scales the weight: equal to mixing with that scatter directly (the trick the search relies on)
+    {
+      const hex2 = '#7A3B9C', s = 0.37, pa = PM.paletteColors[2];
+      const direct = M.mixDisplay(M.makeMixer([{ hex: hex2, scatter: s }, { hex: pa.hex, scatter: pa.scatter }]), [0.4, 0.6]).lab;
+      const trick = M.mixDisplay(M.makeMixer([{ hex: hex2, scatter: 1 }, { hex: pa.hex, scatter: pa.scatter }]), [0.4 * s, 0.6]).lab;
+      ok(dist(direct, trick) < 1e-9, 'scatter s with weight w equals scatter 1 with weight w * s');
+    }
+    // held out: 30 random new colours, mixes with presets vs the plain RGB mix the scatter was calibrated against
+    {
+      const R3 = seeded(2024), errs = [];
+      for (let i = 0; i < 30; i++) {
+        const L = 0.25 + 0.6 * R3(), c = 0.03 + 0.2 * R3(), h = 360 * R3(), rgb = C.oklabToDisplay(L, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)).rgb.map(Math.round), hex = C.rgbToHex(rgb);
+        const sc = SC.calibrate(hex).scatter;
+        for (let k = 0; k < 20; k++) {
+          const partner = PM.paletteColors[Math.floor(R3() * PM.paletteColors.length)], t = 0.15 + 0.7 * R3();
+          const km = M.mixDisplay(M.makeMixer([{ hex, scatter: sc }, { hex: partner.hex, scatter: partner.scatter }]), [t, 1 - t]).lab;
+          errs.push(dist(km, C.rgbToOklab(SC.powerMean([rgb, rgbOf(partner.hex)], [t, 1 - t], 0.8))));
+        }
+      }
+      const mean = errs.reduce((a, b) => a + b, 0) / errs.length;
+      ok(mean < 0.075, '30 unseen colours: their Kubelka-Munk mixes stay within 0.075 (mean Oklab) of the RGB mix they were calibrated to', mean);
+    }
+
+    // the colour source and the custom colour
+    ok(CCOL.hexOf({ hex: '#abc' }) === '#AABBCC' && CCOL.hexOf({ hex: 'nope' }) === null && CCOL.hexOf(null) === null && CCOL.nameOf('#254859') === 'Custom (37, 72, 89)', 'customcolor: hex normalisation and names');
+    const pa = await CCOL.paint({ hex: '#254859' });
+    ok(pa.name === 'Custom (37, 72, 89)' && pa.hex === '#254859' && pa.role === '' && pa.custom === true && pa.scatter > 0 && PM.SPECTRA.KS['#254859'], 'customcolor.paint: a paint with a name, a scatter and a registered spectrum', pa);
+    const bad1 = await CCOL.paint({ hex: 'zz' }).then(() => '', (e) => e.message);
+    ok(/not a valid RGB/.test(bad1), 'a bad hex is refused');
+    const selC = { source: 'presets', primaries: ['Cadmium Red Pale Hue', 'Hansa Yellow', { hex: '#254859', h: 200, s: 58, v: 35 }], black: true };
+    ok(src.validate(selC) === '', 'a selection with a dragged colour validates', src.validate(selC));
+    ok(/twice/.test(src.validate({ source: 'presets', primaries: ['Hansa Yellow', 'Cadmium Red Pale Hue', { hex: '#FCD300' }], black: true })), 'a dragged colour equal to a chosen preset counts as a duplicate (by hex)');
+    ok(/twice/.test(src.validate({ source: 'presets', primaries: ['Hansa Yellow', { hex: '#112233' }, { hex: '#112233' }], black: true })), 'two dragged colours with the same hex are a duplicate');
+    ok(/valid RGB/.test(src.validate({ source: 'presets', primaries: ['Hansa Yellow', 'Ultramarine', { hex: 'xyz' }], black: true })), 'an invalid dragged colour is reported');
+    const res = await src.resolve(selC);
+    ok(res.paints.length === 5 && res.paints[2].custom === true && res.paints[2].name === 'Custom (37, 72, 89)' && res.paints[3].role === 'white' && res.paints[4].role === 'black', 'resolve: presets and the custom paint, then white and black', res.paints.map((p) => p.name));
+    const res4 = await src.resolve(Object.assign({}, selC, { black: false }));
+    ok(res4.paints.length === 4, 'and without black');
+    const asPreset = await src.resolve({ source: 'presets', primaries: ['Cadmium Red Pale Hue', 'Hansa Yellow', { hex: '#190059' }], black: true });
+    ok(asPreset.paints[2].name === 'Ultramarine' && asPreset.paints[2].scatter === PM.paletteColors.find((q) => q.name === 'Ultramarine').scatter && !asPreset.paints[2].custom, 'a dragged colour that equals a preset hex is that preset (shipped spectrum, fitted scatter)');
+    const gC = await gf.engine.build(res.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    ok(gC.table.occupied > 1000, 'the engine builds a table with a custom paint');
+    const palC = new Set();
+    for (let id = 0; id < gC.table.size; id++) if (gC.table.occ[id]) palC.add(gC.table.repRgb[3 * id] * 65536 + gC.table.repRgb[3 * id + 1] * 256 + gC.table.repRgb[3 * id + 2]);
+    const rpx = randomPixels(8000, 91), ro = await gf.engine.filter(gC, rpx, { tone: 'none' });
+    let allIn = true; for (let i = 0; i < 8000; i++) if (!palC.has(ro.data[4 * i] * 65536 + ro.data[4 * i + 1] * 256 + ro.data[4 * i + 2])) allIn = false;
+    ok(allIn, 'filtering with a custom paint: every output pixel is a mixable colour');
+    const own = M.mixDisplay(gC.mixer, [0, 0, 1, 0, 0]).rgb.map((v) => Math.round(v)), po = await gf.engine.filter(gC, image(1, 1, () => own), { tone: 'none' });
+    ok(dist(C.rgbToOklab(own), C.rgbToOklab([po.data[0], po.data[1], po.data[2]])) < 0.035, 'the custom paint\'s own colour comes back nearly unchanged');
+    const again = await gf.engine.build((await src.resolve(selC)).paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    ok(again.cached === true, 'the same custom colour again hits the table cache (same hex and scatter)');
+  }
+
+  section('wheel: dragging maths (on the HSB wheel, the light-mixing one)');
+  gf.config.wheelSpace = 'hsb';
+  {
+    const W = gf.wheel, hsb = W.spaces.hsb;
+    const info = { width: 620, height: 416, cx: 310, cy: 208, R: 180, positions: [[310, 28], [400, 100], [220, 300]] };
+    const p0 = W.pointerToDisc(info, 310, 208);
+    ok(near(p0.x, 0, 1e-12) && near(p0.y, 0, 1e-12) && !p0.outside, 'the centre of the canvas is the centre of the disc');
+    const p1 = W.pointerToDisc(info, 310 + 90, 208 - 90);
+    ok(near(p1.x, 0.5, 1e-12) && near(p1.y, 0.5, 1e-12), 'pointer to unit coordinates (y up)');
+    const p2 = W.pointerToDisc(info, 310 + 500, 208);
+    ok(p2.outside && Math.hypot(p2.x, p2.y) < 1 && Math.hypot(p2.x, p2.y) > 0.99999 && near(p2.y, 0, 1e-9), 'beyond the rim the point is clamped to just inside it, in the same direction', p2);
+    ok(hsb.fromXY(p2.x, p2.y, 50) !== null, 'a clamped point is still a point of the disc (no null colour)');
+    ok(W.pickDot(info, 312, 30, 12) === 0 && W.pickDot(info, 405, 104, 12) === 1 && W.pickDot(info, 330, 150, 12) === -1, 'pickDot: within reach picks the dot, elsewhere nothing');
+    ok(W.pickDot({ positions: [[100, 100], [108, 100]] }, 106, 100, 12) === 1, 'pickDot: the nearest of two close dots wins');
+    ok(W.pickDot(info, 310 + 20, 28, 12) === -1 && W.pickDot(info, 310 + 20, 28, 22) === 0, 'a finger has a larger reach than a mouse');
+    const rnd2 = seeded(15);
+    let rt = true;
+    for (let i = 0; i < 300; i++) {
+      const rgb = [Math.floor(rnd2() * 256), Math.floor(rnd2() * 256), Math.floor(rnd2() * 256)], xy = hsb.toXY(rgb), q = C.rgbToHsb(rgb);
+      const c = W.colorAt(xy[0], xy[1], hsb.valueOf(rgb), hsb);
+      if (q[1] > 2 && q[2] > 5 && (Math.abs(((c.h - q[0] + 540) % 360) - 180) > 0.5 || Math.abs(c.s - q[1]) > 0.5)) rt = false;
+      if (q[2] > 20 && q[1] > 20 && dist(C.rgbToOklab(c.rgb), C.rgbToOklab(rgb)) > 0.02) rt = false;
+    }
+    ok(rt, 'a colour dropped where it was found comes back as the same colour (hue, saturation, brightness kept)');
+    const c1 = W.colorAt(0, 1 - 1e-9, 35, hsb), c2 = W.colorAt(0, 0, 80, hsb);
+    ok(c1.rgb[0] > c1.rgb[1] && c1.rgb[0] > c1.rgb[2] && c1.hex.length === 7 && near(c1.v, 35, 0) && c2.rgb.every((v) => v === c2.rgb[0]) && c2.rgb[0] === 204, 'colorAt: red at the top rim at brightness 35; grey at the centre; the hex is whole numbers', [c1, c2]);
+    const lay = W.layout([{ name: 'a', hex: '#FF0000', hs: [90, 50] }, { name: 'b', hex: '#00FF00' }, { name: 'c', hex: '#0000FF' }]);
+    ok(near(lay.points[0].x, 0.5, 1e-9) && near(lay.points[0].y, 0, 1e-9) && near(lay.points[1].x, hsb.toXY([0, 255, 0])[0], 1e-12), 'layout: an exact hue/saturation overrides the place of the rounded colour');
+  }
+
   section('downsample');
   {
     const D = gf.downsample, T = D.targetSize;
@@ -553,7 +671,7 @@ function randomPixels(n, seed) {
     ok(ms < 6000, '12 megapixels reduce in under 6 s (incl. building the test image) (' + ms + ' ms)', ms);
   }
 
-  section('wheel');
+  section('wheel (HSB, the light-mixing wheel; the page uses the paint wheel, tested below)');
   {
     const W = gf.wheel, hsb = W.spaces.hsb, close = (a, b) => near(a, b, 1e-9);
     const red = hsb.toXY([255, 0, 0]), yellow = hsb.toXY([255, 255, 0]), white = hsb.toXY([255, 255, 255]), grey = hsb.toXY([90, 90, 90]);
@@ -633,6 +751,100 @@ function randomPixels(n, seed) {
     ok(compose, 'picking the lit layer inside the triangle and the dimmed layer outside equals the direct render away from the edge');
     // determinism and pure function
     ok(W.renderPixels(40, { region: lay.region, dim: 0.5 }).join() === W.renderPixels(40, { region: lay.region, dim: 0.5 }).join(), 'renderPixels is deterministic');
+  }
+
+  gf.config.wheelSpace = 'paint';
+  section('paint wheel (the default): grey in the middle, vivid colours on the rim');
+  {
+    const W = gf.wheel, P = W.spaces.paint, close = (a, b, t) => Math.abs(a - b) <= t;
+    ok(gf.config.wheelSpace === 'paint' && W.defaultSpace() === P, 'the paint wheel is the default');
+    const c0 = P.fromXY(0, 0);
+    ok(close(c0[0], c0[1], 1.5) && close(c0[1], c0[2], 1.5) && close(c0[0], 128, 6), 'the centre is a neutral grey (about 128), not white', c0.map(Math.round));
+    // no white anywhere on the disc
+    const px = W.renderPixels(120, { region: { inside: () => true }, dim: 0.65 });
+    let whitest = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] === 255) whitest = Math.max(whitest, Math.min(px[i], px[i + 1], px[i + 2]));
+    ok(whitest < 200, 'no near-white pixel anywhere in the disc (the HSB wheel has white in the middle)', whitest);
+    const top = P.fromXY(0, 0.999999);
+    ok(top[0] > 250 && top[1] > 250 && top[2] < 6, 'pure yellow is at the top of the rim', top.map(Math.round));
+    // the standard wheel: the twelve pure hues exactly 30 degrees apart; yellow top, red at 2 o'clock, blue at the bottom, green at 10 o'clock
+    const angleOf = (rgb) => { const xy = P.toXY(rgb); return ((Math.atan2(xy[0], xy[1]) * 180) / Math.PI + 360) % 360; };
+    const names = ['yellow', 'orange', 'red', 'rose', 'magenta', 'violet', 'blue', 'azure', 'cyan', 'spring green', 'green', 'chartreuse'];
+    const offs = names.map((n, i) => [n, Math.abs(((angleOf(C.hsbToRgb([(((60 - i * 30) % 360) + 360) % 360, 100, 100])) - i * 30 + 540) % 360) - 180)]);
+    ok(offs.every((o) => o[1] < 0.01), 'the twelve pure hues of the standard wheel sit exactly at 0, 30, ... 330 degrees clockwise from the top (yellow top, red 2 o\'clock, blue bottom, green 10 o\'clock)', offs.filter((o) => o[1] >= 0.01));
+    const exact = [[[255, 255, 0], 0], [[255, 0, 0], 60], [[255, 0, 255], 120], [[0, 0, 255], 180], [[0, 255, 255], 240], [[0, 255, 0], 300]];
+    ok(exact.every(([c, a]) => Math.abs(angleOf(c) - a) < 0.01), 'in particular yellow 12 o\'clock, red 2, magenta 4, blue 6, cyan 8, green 10', exact.map(([c]) => angleOf(c).toFixed(2)));
+    let step = true;
+    for (let a = 0; a < 360; a += 2) { const d = ((P.toAngle(P.toU(a + 1)) - P.toAngle(P.toU(a)) + 540) % 360) - 180; if (!(d > 0 && d < 5)) step = false; }
+    ok(step, 'the angle grows smoothly and without reversals all the way round (no jumps, no folds)');
+    ok(Math.abs(((P.toAngle(P.toU(123.4)) - 123.4 + 540) % 360) - 180) < 1e-9, 'toU and toAngle are inverses');
+    // along every ray the chroma grows from the centre to the rim, and the rim colours are on the surface of the sRGB cube (as vivid as sRGB gets)
+    let mono = true, vivid = true;
+    for (let a = 0; a < 360; a += 10) {
+      let prev = -1;
+      for (let r = 0; r <= 1.0001; r += 0.1) {
+        const x = Math.min(r, 0.999999) * Math.sin((a * Math.PI) / 180), y = Math.min(r, 0.999999) * Math.cos((a * Math.PI) / 180), lab = C.rgbToOklab(P.fromXY(x, y)), ch = Math.hypot(lab[1], lab[2]);
+        if (ch < prev - 0.004) mono = false;
+        prev = ch;
+      }
+      const rimRgb = P.fromXY(0.999999 * Math.sin((a * Math.PI) / 180), 0.999999 * Math.cos((a * Math.PI) / 180));
+      if (!(Math.min(...rimRgb) < 6 && Math.max(...rimRgb) > 249)) vivid = false;
+    }
+    ok(mono, 'chroma never decreases from the centre outwards along any of 36 rays');
+    ok(vivid, 'every rim colour has a channel at 0 and one at 255: the most vivid colour of its hue');
+    // colour order around the rim: red, yellow, green, cyan, blue, magenta
+    const at = (a) => P.fromXY(0.999999 * Math.sin((a * Math.PI) / 180), 0.999999 * Math.cos((a * Math.PI) / 180)).map(Math.round);
+    const order = [at(0), at(60), at(120), at(180), at(240), at(300)]; // yellow, red, magenta, blue, cyan, green
+    ok(order[0][0] > 250 && order[0][1] > 250 && order[1][0] > 250 && order[1][1] < 6 && order[2][0] > 250 && order[2][2] > 250 && order[3][2] > 250 && order[3][0] < 6 && order[4][1] > 250 && order[4][2] > 250 && order[5][1] > 250 && order[5][0] < 6 && order[5][2] < 6, 'the rim runs yellow, red, magenta, blue, cyan, green clockwise at 0, 60, ... 300 degrees', order.map((c) => c.join(',')));
+    // rim table covers every hue
+    const tbl = P.table;
+    ok(tbl.rim.length === 361 && tbl.rim.every((l) => l.every(isFinite) && Math.hypot(l[1], l[2]) > 0.1 && Math.hypot(l[1], l[2]) < 0.36), 'the table of pure colours has an entry for every degree of hue', tbl.rim.length);
+    // no seams: neighbouring angles have neighbouring colours (on the rim and half way in)
+    let jump = 0, jumpIn = 0;
+    for (let a = 0; a < 360; a += 0.5) {
+      const lab = (r, ang) => C.rgbToOklab(P.fromXY(r * Math.sin((ang * Math.PI) / 180), r * Math.cos((ang * Math.PI) / 180)));
+      jump = Math.max(jump, dist(lab(0.999999, a), lab(0.999999, a + 0.5)));
+      jumpIn = Math.max(jumpIn, dist(lab(0.5, a), lab(0.5, a + 0.5)));
+    }
+    ok(jump < 0.02 && jumpIn < 0.012, 'no seams: colours half a degree apart differ by less than 0.02 on the rim and 0.012 half way in (worst ' + jump.toFixed(4) + ' / ' + jumpIn.toFixed(4) + ')', [jump, jumpIn]);
+    // positions: round trip and the presets
+    const rr = seeded(51); let back = 0, worst = 0;
+    for (let i = 0; i < 400; i++) {
+      const rgb = [Math.floor(rr() * 256), Math.floor(rr() * 256), Math.floor(rr() * 256)], lab = C.rgbToOklab(rgb);
+      if (Math.hypot(lab[1], lab[2]) < 0.02) continue;
+      const xy = P.toXY(rgb), c = W.colorAt(xy[0] * 0.999999, xy[1] * 0.999999, P.valueOf(rgb), P);
+      worst = Math.max(worst, dist(C.rgbToOklab(c.rgb), lab)); back++;
+    }
+    ok(back > 300 && worst < 0.02, 'a colour put on the wheel and taken off again at its own lightness comes back (worst Oklab error ' + worst.toFixed(4) + ')', [back, worst]);
+    const ang = (rgb) => { const xy = P.toXY(rgb); return ((Math.atan2(xy[0], xy[1]) * 180) / Math.PI + 360) % 360; };
+    const hexA = (n) => ang(rgbOf(PM.paletteColors.find((p) => p.name === n).hex));
+    ok(hexA('Lemon Yellow Hue') < hexA('Hansa Yellow') && hexA('Hansa Yellow') < hexA('Cadmium Red Pale Hue') && hexA('Cadmium Red Pale Hue') < hexA('Alizarin Crimson Hue') && hexA('Alizarin Crimson Hue') < hexA('Ultramarine') && hexA('Ultramarine') < hexA('Cerulean Blue Hue'), 'the presets sit around the wheel in hue order clockwise from the top: yellows, red, crimson, ultramarine, cerulean');
+    ok(PM.paletteColors.every((p) => { const xy = P.toXY(rgbOf(p.hex)); return isFinite(xy[0]) && Math.hypot(xy[0], xy[1]) <= 1.0000001; }), 'every preset lands inside the disc');
+    const rHansa = Math.hypot(...P.toXY(rgbOf('#FCD300'))), rUltra = Math.hypot(...P.toXY(rgbOf('#190059')));
+    ok(rHansa > 0.95 && rUltra > 0.3 && rUltra < 0.65, 'a vivid yellow is near the rim, a dark blue pigment well inside it', [rHansa, rUltra]);
+    // dragging keeps the lightness, and where the colour cannot be had the dot goes where the colour really is
+    const keep = W.colorAt(0.3, 0.2, 0.55, P), lab1 = C.rgbToOklab(keep.rgb);
+    ok(close(lab1[0], 0.55, 0.01) && keep.v === 0.55, 'colorAt keeps the lightness it is given', lab1[0]);
+    // a dark colour asked for toward the rim: the lightness never changes, the chroma gives way (the colour sits nearer the centre, on the same ray)
+    const rimDark = W.colorAt(0.4, 0.9, 0.3, P), labD = C.rgbToOklab(rimDark.rgb), asked = Math.hypot(0.4, 0.9) * 100;
+    ok(Math.abs(labD[0] - 0.3) < 0.01 && rimDark.v === 0.3, 'at the rim a dark colour keeps its lightness (0.3)', labD[0]);
+    ok(Math.abs(rimDark.ps - asked) < 1e-9 && rimDark.s < rimDark.ps - 5 && Math.abs(rimDark.h - rimDark.ph) < 1e-9, 'its chroma was reduced: it sits nearer the centre than the point asked for, on the same ray (ph, ps record the ask)', [rimDark.s, rimDark.ps]);
+    const whereIs = P.toXY(rimDark.rgb), seenS = Math.hypot(whereIs[0], whereIs[1]) * 100;
+    ok(Math.abs(seenS - rimDark.s) < 2.5, 'and the reported place is where the colour really is on the wheel', [seenS, rimDark.s]);
+    const beyond1 = W.colorAt(0.3, 0.7, 0.3, P), beyond2 = W.colorAt(0.34, 0.8, 0.3, P);
+    ok(beyond1.hex !== undefined && Math.abs(beyond1.h - beyond2.h) < 6, 'two nearby asks beyond the limit give nearby colours');
+    const inner = W.colorAt(0.1, 0.1, 0.3, P);
+    ok(Math.abs(C.rgbToOklab(inner.rgb)[0] - 0.3) < 0.01 && Math.abs(inner.s - inner.ps) < 1e-6, 'near the middle the colour is exactly where it was asked, at the requested lightness');
+    // out to the limit and farther: the colour stops changing once the limit is reached; back in it follows again
+    const o1 = W.colorAt(0, -0.6, 0.228, P), o2 = W.colorAt(0, -0.95, 0.228, P), i1 = W.colorAt(0, -0.2, 0.228, P);
+    ok(o1.hex === o2.hex && i1.hex !== o1.hex, 'asking for more than the limit gives the limit colour; asking for less gives a different colour');
+    const mid = W.colorAt(0, 0.2, 0.7, P);
+    ok(Math.abs(mid.s - 20) < 0.5 && (Math.abs(mid.h) < 0.01 || Math.abs(mid.h - 360) < 0.01), 'inside the gamut the reported place is where the pointer is', [mid.h, mid.s]);
+    // layers
+    const lay = W.layerPixels(60, { dim: 0.65 }), centre = (30 * 60 + 30) * 4;
+    ok(Math.abs(lay.lit[centre] - 128) < 8 && Math.abs(lay.lit[centre + 1] - 128) < 8, 'the cached lit layer has the grey centre too');
+    ok(Math.abs(P.grayRgb()[0] - 128) < 8 && P.cusp(0) > 0.2, 'helpers: the grey and the cusp chroma of red');
+    // the HSB wheel is still there for comparison, with white in the middle
+    ok(W.spaces.hsb.fromXY(0, 0).join() === '255,255,255', 'the HSB space is still available (white centre)');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

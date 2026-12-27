@@ -5,7 +5,8 @@
 //   resolve(s)  -> Promise<{ paints, primaries, white, black }>: paints = [primaries..., white, black?] as { name, hex, scatter, role }.
 //                  Every returned hex has a spectrum in PM.SPECTRA.KS (the mixer reads it from there). A source that has to compute
 //                  spectra (custom colours, later) registers them into that table before resolving: js/mix.js needs no change.
-// A selection is plain data: { source: 'presets', primaries: [id, id, id], black: true }. Nothing downstream sees menus.
+// A selection is plain data: { source: 'presets', primaries: [pick, pick, pick], black: true }; a pick is a catalog id or, for a colour dragged on the
+// wheel, { hex, ... } (resolved by PM.gf.customcolor: spectrum and scatter are computed in the browser). Nothing downstream sees menus.
 // The v1 source 'presets' offers the individual colours of presets.js (PM.paletteColors, from js/palette.js); colour *sets* (PM.GROUPS) are ignored.
 (function () {
   const PM = (window.PM = window.PM || {});
@@ -27,18 +28,26 @@
       return '';
     },
     catalog() { return all().filter((p) => !p.role && hasSpectrum(p.hex)).map((p) => ({ id: p.name, name: p.name, hex: p.hex })); },
+    // picks: a catalog id (string) or a custom pick { hex, ... } (a colour dragged on the wheel, see customcolor.js)
+    describePick(pick) {
+      if (typeof pick === 'string') { const c = this.catalog().find((x) => x.id === pick); return c ? { id: c.id, name: c.name, hex: c.hex } : null; }
+      const hex = gf.customcolor && gf.customcolor.hexOf(pick);
+      if (!hex) return null;
+      const preset = this.catalog().find((x) => x.hex === hex);
+      return preset ? { id: preset.id, name: preset.name, hex } : { id: null, name: gf.customcolor.nameOf(hex), hex, custom: true };
+    },
     validate(sel) {
       const need = gf.config.primaryCount;
       if (!sel || !Array.isArray(sel.primaries) || sel.primaries.length !== need) return 'Pick ' + need + ' colours.';
-      const cat = this.catalog(), picked = [];
-      for (const id of sel.primaries) {
-        const c = cat.find((x) => x.id === id);
-        if (!c) return 'The colour "' + id + '" is not available.';
+      const picked = [];
+      for (const pick of sel.primaries) {
+        const c = this.describePick(pick);
+        if (!c) return typeof pick === 'string' ? 'The colour "' + pick + '" is not available.' : 'A dragged colour is not a valid RGB value.';
         picked.push(c);
       }
       for (let i = 0; i < picked.length; i++) {
         for (let j = i + 1; j < picked.length; j++) {
-          if (picked[i].id === picked[j].id || picked[i].hex === picked[j].hex) return 'Pick ' + need + ' different colours (' + picked[i].name + ' is chosen twice).';
+          if (picked[i].hex === picked[j].hex) return 'Pick ' + need + ' different colours (' + picked[i].name + ' is chosen twice).';
         }
       }
       const white = role('white');
@@ -51,7 +60,11 @@
       if (problem) throw new Error(problem);
       const byName = (n) => all().find((p) => p.name === n);
       const mk = (p, r) => ({ name: p.name, hex: p.hex, scatter: p.scatter, role: r });
-      const primaries = sel.primaries.map((id) => mk(byName(id), ''));
+      const primaries = [];
+      for (const pick of sel.primaries) {
+        const d = this.describePick(pick);
+        primaries.push(d.custom ? await gf.customcolor.paint(pick) : mk(byName(d.id), ''));
+      }
       const white = mk(role('white'), 'white'), black = sel.black ? mk(role('black'), 'black') : null;
       return { paints: primaries.concat([white], black ? [black] : []), primaries, white, black };
     },

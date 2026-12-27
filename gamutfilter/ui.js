@@ -40,9 +40,10 @@
     // The wheel is a live view of the CURRENT menus (the images below describe the applied selection).
     function drawWheel() {
       if (fatal) return;
-      const primaries = slots.map((sl) => catalog.find((c) => c.id === sl.getPick())).filter(Boolean).map((c) => ({ name: c.name, hex: c.hex }));
-      if (primaries.length !== cfg.primaryCount) return;
-      const picked = slots.map((sl) => sl.getPick());
+      const colors = slots.map((sl) => sl.getColor()).filter(Boolean);
+      if (colors.length !== cfg.primaryCount) return;
+      const primaries = colors.map((c) => ({ name: c.name, hex: c.hex, hs: c.hs }));
+      const picked = colors.map((c) => c.id).filter(Boolean);
       const others = catalog.filter((c) => picked.indexOf(c.id) < 0).map((c) => ({ name: c.name, hex: c.hex })); // every colour not selected: a dot, no lines
       const lay = gf.wheel.draw($('wheelCanvas'), primaries, { others });
       // no caption normally; only a warning when the three colours cover no area of the wheel (a colour twice, or all on one line)
@@ -51,6 +52,12 @@
       state.wheel = lay;
     }
     slots.forEach((sl) => sl.onChange(drawWheel));
+    // dragging a selected dot on the wheel sets that slot to the colour under the pointer (brightness kept)
+    gf.wheelinput.attach($('wheelCanvas'), {
+      info: () => state.wheel && state.wheel.canvasInfo,
+      dots: () => slots.map((sl) => ({ v: sl.getColor().v })),
+      onDrag: (i, colour) => slots[i].setCustom(colour),
+    });
     if (fatal) wheelFig.hidden = true; else drawWheel();
 
     function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: $('blackChk').checked }; }
