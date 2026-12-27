@@ -75,11 +75,12 @@ const picture = (w, h) => (x, y) => {
     const vals = await ev(() => Array.from(document.querySelectorAll('#slots select')).map((s) => s.value));
     ok(vals.join('|') === 'Cadmium Red Pale Hue|Hansa Yellow|Ultramarine', 'defaults', vals);
     const sw = await ev(() => Array.from(document.querySelectorAll('.swatch')).map((e) => getComputedStyle(e).backgroundColor));
-    ok(sw.join('|') === 'rgb(200, 38, 19)|rgb(252, 211, 0)|rgb(25, 0, 89)', 'swatches show the colours', sw);
-    ok(await ev(() => document.getElementById('blackChk').checked), 'black is ticked by default');
+    ok(sw.join('|') === 'rgb(200, 38, 19)|rgb(252, 211, 0)|rgb(25, 0, 89)|rgb(41, 36, 33)', 'swatches show the three colours and, in the black row, the black paint', sw);
+    ok(!(await ev(() => /Primary \d/.test(document.getElementById('inputs').textContent))) && (await ev(() => document.querySelectorAll('#slots .slot-name').length)) === 0, 'there is no "Primary 1/2/3" text above the colour menus');
+    ok(await ev(() => document.getElementById('blackSel').value === 'include' && !document.getElementById('blackBright').disabled), 'black paint is included by default (menu on "Include black paint", slider enabled)');
     ok(!(await ev(() => /white/i.test(document.getElementById('inputs').textContent))), 'white is not mentioned in the inputs');
     ok(await ev(() => document.getElementById('file').type === 'file' && !document.getElementById('file').multiple), 'one file input');
-    const [s, bl, fi, bt] = await Promise.all(['#slots', '#blackChk', '#file', '#applyBtn'].map(box));
+    const [s, bl, fi, bt] = await Promise.all(['#slots', '#blackRow', '#file', '#applyBtn'].map(box));
     ok(s.bottom <= fi.top + 1 && fi.bottom <= bt.top + 1, 'order: colours, then file, then the button', [s.top, fi.top, bt.top]);
     const slotBoxes = await ev(() => Array.from(document.querySelectorAll('#slots .slot')).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.bottom]; }));
     ok(slotBoxes.length === 3 && slotBoxes.every((b, i) => i === 0 || (Math.abs(b[0] - slotBoxes[0][0]) < 1 && b[1] >= slotBoxes[i - 1][2] - 1)), 'the three colour menus are stacked, one under the other', slotBoxes);
@@ -231,7 +232,7 @@ const picture = (w, h) => (x, y) => {
     const snap = () => ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
     await ev(() => { window.__draws = 0; const d = PM.gf.wheel.draw; PM.gf.wheel.draw = function () { window.__draws++; return d.apply(this, arguments); }; });
     const before = await snap();
-    await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Cerulean Blue Hue'; s[2].dispatchEvent(new Event('change')); document.getElementById('blackChk').checked = false; document.getElementById('blackChk').dispatchEvent(new Event('change')); });
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Cerulean Blue Hue'; s[2].dispatchEvent(new Event('change')); { const b = document.getElementById('blackSel'); b.value = 'none'; b.dispatchEvent(new Event('change')); } });
     const after = await snap();
     ok(before.wheel !== after.wheel && (await ev(() => window.__draws)) === 1, 'a menu change redraws the wheel at once (one redraw), without Apply');
     ok(before.stats === after.stats && before.out === after.out && before.applied === after.applied && (await visible('#results')), 'while the images and stats keep describing the applied selection');
@@ -249,7 +250,7 @@ const picture = (w, h) => (x, y) => {
     ok(await ev(() => PM.gf.ui.state.gamut.cached === true), 'the same paints again: the cached table is used');
     ok(cachedMs < rebuildMs * 0.6, 'and it is faster (' + cachedMs + ' ms vs ' + rebuildMs + ' ms)', [cachedMs, rebuildMs]);
     // black back on, original selection: five paints (cached from the first run, as the cache keeps three tables)
-    await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Ultramarine'; s[2].dispatchEvent(new Event('change')); document.getElementById('blackChk').checked = true; });
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Ultramarine'; s[2].dispatchEvent(new Event('change')); const b = document.getElementById('blackSel'); b.value = 'include'; b.dispatchEvent(new Event('change')); });
     await click(); await waitDone();
     ok(await ev(() => PM.gf.ui.state.gamut.mixer.n === 5 && PM.gf.ui.state.gamut.cached === true), 'switching back finds the first table still cached');
     ok(errors.length === 0, 'no errors so far', errors);
@@ -271,14 +272,14 @@ const picture = (w, h) => (x, y) => {
     const opts = await ev(() => Array.from(document.querySelectorAll('#toneSel option')).map((o) => [o.value, o.textContent]));
     ok(opts.map((o) => o[0]).join() === 'none,compress,stretch' && opts.map((o) => o[1]).join('|') === "Closest colour only|Keep shadows and highlights|Use the paints' full range", 'the menu offers the three modes, one choice', opts);
     ok(await ev(() => document.getElementById('toneSel').value === 'stretch' && document.getElementById('toneSel').tagName === 'SELECT'), 'a drop-down, defaulting to the full range (stretch)');
-    const [sel, col, lab] = await Promise.all(['#toneSel', '#inputs', '#blackChk'].map(box));
-    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.top > lab.bottom - 1 && sel.bottom <= (await box('#file')).top, 'it sits in the input column, below "Include black", above the file input', [sel, col]);
+    const [sel, col, lab] = await Promise.all(['#toneSel', '#inputs', '#blackRow'].map(box));
+    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.top > lab.bottom - 1 && sel.bottom <= (await box('#file')).top, 'it sits in the input column, below the black paint row, above the file input', [sel, col]);
     ok(await ev(() => PM.gf.ui.state.options.tone === 'stretch'), 'the applied options record the mode');
     ok(/Brightness/.test(await ev(() => document.getElementById('stats').textContent)), 'the stats line says what the brightness fit did');
     // a grey ramp through a light trio without black: the shadows collapse unless the fit is on
     const ramp = writePng(path.join(TMP, 'ramp.png'), 256, 8, (x) => [x, x, x]);
     await upload(ramp);
-    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Alizarin Crimson Hue', 'Lemon Yellow Hue', 'Cerulean Blue Hue'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackChk'); b.checked = false; });
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Alizarin Crimson Hue', 'Lemon Yellow Hue', 'Cerulean Blue Hue'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'none'; b.dispatchEvent(new Event('change')); });
     const run = async (mode) => { await ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); }, mode); await click(); await waitDone(); return ev(() => { const d = PM.gf.ui.state.output.data, st = PM.gf.ui.state; const distinct = (a, b) => new Set(Array.from({ length: b - a }, (_, i) => Array.from(d.slice(4 * (a + i), 4 * (a + i) + 3)).join())).size; const m = {}; let best = 0; for (let i = 0; i < 256; i++) { const k = Array.from(d.slice(4 * i, 4 * i + 3)).join(); m[k] = (m[k] || 0) + 1; best = Math.max(best, m[k]); } return { dark: distinct(0, 26), plateau: best / 256, tone: st.output.tone.mode, opt: st.options.tone, text: document.getElementById('stats').textContent, data: Array.from(d) }; }); };
     const none = await run('none'), cmp = await run('compress'), str = await run('stretch');
     ok(none.opt === 'none' && cmp.opt === 'compress' && str.opt === 'stretch' && none.tone === 'none' && str.tone === 'stretch', 'the chosen mode is what runs');
@@ -288,7 +289,7 @@ const picture = (w, h) => (x, y) => {
     const direct = await ev(async () => Array.from((await PM.gf.engine.filter(PM.gf.ui.state.gamut, PM.gf.ui.state.image, { tone: 'none' })).data));
     ok(direct.join() === none.data.join(), '"Closest colour only" reproduces the plain nearest-colour filter exactly');
     ok(/differ visibly from the original/.test(str.text) && !/cannot mix/.test(str.text), 'the stats are worded against the original, no claim about mixability', str.text);
-    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); document.getElementById('blackChk').checked = true; document.getElementById('toneSel').value = 'stretch'; });
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'include'; b.dispatchEvent(new Event('change')); document.getElementById('toneSel').value = 'stretch'; });
     ok(errors.length === 0, 'no errors', errors);
   }
 
@@ -486,6 +487,65 @@ const picture = (w, h) => (x, y) => {
     const ap = await ev(() => { const st = PM.gf.ui.state, p = st.gamut.paints[2]; return { custom: p.custom, name: p.name, scatter: p.scatter, overlay: document.querySelectorAll('#slots .custom-text')[2].textContent }; });
     ok((await msg()) === '' && (await visible('#results')) && ap.custom === true && ap.name === 'Custom ' + ap.overlay && ap.scatter > 0.003 && ap.scatter < 3, 'Apply works with a colour whose brightness was set with the slider', ap);
     await page.select('#slots .slot:nth-child(3) select', 'Ultramarine');
+    ok(errors.length === 0, 'no errors', errors);
+  }
+
+  section('the black paint row');
+  {
+    const row = () => ev(() => { const r = document.getElementById('blackRow'), sw = document.getElementById('blackSwatch'), sel = document.getElementById('blackSel'), br = document.getElementById('blackBright'), ov = r.querySelector('.custom-text'); return { opts: Array.from(sel.options).map((o) => [o.value, o.textContent]), value: sel.value, idx: sel.selectedIndex, overlay: ov.hidden ? null : ov.textContent, swatch: getComputedStyle(sw).backgroundColor, opacity: Number(getComputedStyle(sw).opacity), disabled: br.disabled, bright: Number(br.value), max: Number(br.max), title: br.title, black: PM.gf.ui.selection().black }; });
+    const setBlackSlider = (v) => ev((val) => { const br = document.getElementById('blackBright'); br.value = String(val); br.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+    const lightOf = (hex) => ev((h) => PM.gf.wheel.defaultSpace().valueOf(PM.color.hexToRgb(h)), hex);
+    const hexOfRgbText = (t) => { const n = t.match(/\d+/g).map(Number); return '#' + n.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); };
+    const r0 = await row(), lBlack = await lightOf('#292421');
+    ok(r0.opts.map((o) => o[1]).join('|') === 'Include black paint|No black paint' && r0.value === 'include' && r0.overlay === null && r0.black === true, 'the black row has a menu with "Include black paint" and "No black paint", starting on the first', r0);
+    ok(r0.swatch === 'rgb(41, 36, 33)' && r0.opacity === 1, 'a leading box shows the black paint\'s colour');
+    ok(!r0.disabled && r0.max === 500 && Math.abs(r0.bright - Math.round(lBlack * 1000)) <= 1, 'the slider is on and shows how dark the black is (the black\'s own lightness, ' + (lBlack).toFixed(2) + ')', r0);
+    // same shape as the primaries: swatch, menu, slider in one row; sliders line up
+    const lay = await ev(() => { const g = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, width: r.width, top: r.top, bottom: r.bottom }; }, p = document.querySelectorAll('#slots .slot')[2], b = document.getElementById('blackRow').querySelector('.slot'); return { pSw: g(p.querySelector('.swatch')), bSw: g(b.querySelector('.swatch')), pSel: g(p.querySelector('select')), bSel: g(b.querySelector('select')), pBr: g(p.querySelector('.bright')), bBr: g(b.querySelector('.bright')), pBottom: g(p).bottom, bTop: g(b).top }; });
+    ok(Math.abs(lay.pSw.left - lay.bSw.left) < 1 && Math.abs(lay.pSw.width - lay.bSw.width) < 1 && Math.abs(lay.pSel.left - lay.bSel.left) < 1 && Math.abs(lay.pSel.width - lay.bSel.width) < 1 && Math.abs(lay.pBr.left - lay.bBr.left) < 1 && lay.bTop >= lay.pBottom, 'the black row lines up with the primaries below them: same swatch, menu and slider columns', lay);
+
+    // moving the slider: a black of another darkness
+    await setBlackSlider(0);
+    const dark = await row(), lDark = await lightOf(hexOfRgbText(dark.swatch));
+    ok(dark.idx === -1 && /^Black paint \(\d+, \d+, \d+\)$/.test(dark.overlay) && typeof dark.black === 'object' && dark.value === '', 'moving the slider makes it a custom black: the menu shows "Black paint (r, g, b)" with nothing selected', dark);
+    ok(lDark < 0.02 && dark.swatch === 'rgb(' + dark.overlay.match(/\d+/g).join(', ') + ')', 'at the left end it is true black, and the box shows it', [lDark, dark.swatch]);
+    await setBlackSlider(400);
+    const grey = await row(), lGrey = await lightOf(hexOfRgbText(grey.swatch));
+    ok(Math.abs(lGrey - 0.4) < 0.01 && grey.title === 'Lightness 0.40', 'at 400 it is a dark grey of lightness 0.40', [lGrey, grey.title]);
+    await setBlackSlider(Math.round(lBlack * 1000));
+    const back = await row(), eb = await ev(([h, k]) => { const a = PM.color.rgbToOklab(PM.color.hexToRgb(h)), b = PM.color.rgbToOklab(k.match(/\d+/g).map(Number)); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }, ['#292421', back.swatch]);
+    ok(eb < 0.012, 'sliding back to the original value gives (nearly) the original black again', eb);
+    // either menu entry replaces the custom black
+    await page.select('#blackSel', 'include');
+    const inc = await row();
+    ok(inc.overlay === null && inc.value === 'include' && inc.black === true && inc.swatch === 'rgb(41, 36, 33)' && Math.abs(inc.bright - Math.round(lBlack * 1000)) <= 1, 'choosing "Include black paint" again (while custom) gives the preset black back', inc);
+
+    // "No black paint": the slider is greyed out, the box faded
+    await page.select('#blackSel', 'none');
+    const none = await row();
+    ok(none.black === false && none.disabled === true && none.opacity < 0.6 && /No black/.test(none.title), '"No black paint": the slider is disabled (greyed out), the colour box faded, the selection says no black', none);
+    const dis = await ev(() => { const br = document.getElementById('blackBright'); br.value = '100'; br.dispatchEvent(new Event('input', { bubbles: true })); return document.getElementById('blackSel').value; });
+    ok(dis === 'none' && (await row()).black === false, 'and it cannot be used');
+    const sbx = await ev(() => { const r = document.getElementById('blackBright').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.mouse.click(sbx.x, sbx.y);
+    ok((await row()).value === 'none', 'a click on the disabled slider changes nothing');
+    await page.select('#blackSel', 'include');
+    const on2 = await row();
+    ok(!on2.disabled && on2.opacity === 1 && on2.black === true, 'back to "Include black paint": the slider works again');
+
+    // Apply: a darker black than the preset reaches darker colours; no black gives four paints
+    await upload(small);
+    await click(); await waitDone();
+    const withPreset = await ev(() => ({ n: PM.gf.ui.state.gamut.mixer.n, darkest: PM.gf.ui.state.gamut.profile.darkest, names: PM.gf.ui.state.gamut.paints.map((p) => p.name) }));
+    await setBlackSlider(0);
+    await click(); await waitDone();
+    const withDark = await ev(() => { const st = PM.gf.ui.state, p = st.gamut.paints[4]; return { n: st.gamut.mixer.n, darkest: st.gamut.profile.darkest, name: p.name, role: p.role, custom: p.custom, scatter: p.scatter, applied: st.applied.black }; });
+    ok((await msg()) === '' && withDark.n === 5 && withDark.role === 'black' && /^Black \(\d+, \d+, \d+\)$/.test(withDark.name) && withDark.custom === true && withDark.scatter > 0.001 && withDark.scatter < 3 && typeof withDark.applied === 'object', 'Apply with an adjusted black: a fifth paint with the role black, its own spectrum and scatter', withDark);
+    ok(withDark.darkest < withPreset.darkest - 0.02, 'and the darkest colour the paints can mix is darker (' + withPreset.darkest.toFixed(3) + ' -> ' + withDark.darkest.toFixed(3) + ')', [withPreset.darkest, withDark.darkest]);
+    await page.select('#blackSel', 'none');
+    await click(); await waitDone();
+    ok((await ev(() => PM.gf.ui.state.gamut.mixer.n)) === 4 && (await ev(() => PM.gf.ui.state.applied.black)) === false, '"No black paint": four paints are mixed');
+    await page.select('#blackSel', 'include');
     ok(errors.length === 0, 'no errors', errors);
   }
 

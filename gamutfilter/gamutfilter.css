@@ -10,8 +10,7 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 #inputs { flex: 0 0 auto; width: 372px; max-width: 100%; } /* fixed, so progress text can never widen it and push the wheel */
 #wheelFig { flex: 1 1 380px; min-width: 0; }
 .slots { display: flex; flex-direction: column; gap: 12px; }
-.slot { display: grid; grid-template-columns: auto 1fr 76px; grid-template-rows: auto auto; column-gap: 8px; row-gap: 4px; align-items: center; min-width: 230px; }
-.slot-name { grid-column: 1 / 4; font-weight: 600; font-size: 13px; color: #555; }
+.slot { display: grid; grid-template-columns: auto 1fr 76px; column-gap: 8px; row-gap: 4px; align-items: center; min-width: 230px; }
 .swatch { width: 28px; height: 28px; border-radius: 4px; border: 1px solid #0003; }
 select, input[type="file"] { font: inherit; }
 select { padding: 5px 6px; min-width: 0; width: 100%; max-width: 100%; }
@@ -44,3 +43,5 @@ figcaption { margin-top: 6px; font-size: 13px; color: #555; }
 
 /* brightness slider to the right of each colour menu */
 .slot .bright { width: 76px; min-width: 0; margin: 0; accent-color: #2b6cb0; }
+
+.slot .bright:disabled { opacity: .35; accent-color: #888; }

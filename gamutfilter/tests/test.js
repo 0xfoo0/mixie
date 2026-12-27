@@ -558,6 +558,20 @@ function randomPixels(n, seed) {
     ok(res4.paints.length === 4, 'and without black');
     const asPreset = await src.resolve({ source: 'presets', primaries: ['Cadmium Red Pale Hue', 'Hansa Yellow', { hex: '#190059' }], black: true });
     ok(asPreset.paints[2].name === 'Ultramarine' && asPreset.paints[2].scatter === PM.paletteColors.find((q) => q.name === 'Ultramarine').scatter && !asPreset.paints[2].custom, 'a dragged colour that equals a preset hex is that preset (shipped spectrum, fitted scatter)');
+    // the black paint: false, true (the preset) or a black of another lightness
+    ok(src.blackColor() && src.blackColor().hex === '#292421' && src.blackColor().name === 'Ivory Black', 'the colour source names the preset black');
+    const SB = { source: 'presets', primaries: ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'] };
+    ok(src.validate(Object.assign({ black: false }, SB)) === '' && src.validate(Object.assign({ black: true }, SB)) === '' && src.validate(Object.assign({ black: { hex: '#101010', v: 0.18 } }, SB)) === '', 'black: false, true and a custom pick all validate');
+    ok(/black paint is not a valid/.test(src.validate(Object.assign({ black: { hex: 'nope' } }, SB))), 'a black that is not a colour is reported');
+    const rb = await src.resolve(Object.assign({ black: { hex: '#050505', h: 80, s: 3, v: 0.05 } }, SB));
+    ok(rb.paints.length === 5 && rb.paints[4].role === 'black' && rb.black === rb.paints[4] && rb.paints[4].custom === true && /^Black \(5, 5, 5\)$/.test(rb.paints[4].name) && rb.paints[4].scatter > 0 && PM.SPECTRA.KS['#050505'], 'resolve: a custom black is the fifth paint with the role black, a spectrum and a scatter', rb.paints.map((q) => q.name));
+    const rp = await src.resolve(Object.assign({ black: { hex: '#292421' } }, SB));
+    ok(!rp.paints[4].custom && rp.paints[4].name === 'Ivory Black' && rp.paints[4].scatter === PM.paletteColors.find((q) => q.role === 'black').scatter, 'a black with the preset\'s hex is the preset (its fitted scatter)');
+    ok((await src.resolve(Object.assign({ black: false }, SB))).paints.length === 4 && (await src.resolve(Object.assign({ black: true }, SB))).paints[4].name === 'Ivory Black', 'false: four paints; true: the preset black');
+    // a blacker black reaches darker colours
+    const gB0 = await gf.engine.build((await src.resolve(Object.assign({ black: true }, SB))).paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    const gB1 = await gf.engine.build(rb.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    ok(gB1.profile.darkest < gB0.profile.darkest - 0.03, 'with a true black the darkest mixable colour is darker than with the preset black (' + gB0.profile.darkest.toFixed(3) + ' -> ' + gB1.profile.darkest.toFixed(3) + ')', [gB0.profile.darkest, gB1.profile.darkest]);
     const gC = await gf.engine.build(res.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
     ok(gC.table.occupied > 1000, 'the engine builds a table with a custom paint');
     const palC = new Set();

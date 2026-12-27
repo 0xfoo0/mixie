@@ -31,7 +31,9 @@
       slots.push(slot);
       $('slots').appendChild(slot.element);
     }
-    $('blackChk').checked = cfg.defaultBlack;
+    const blackPreset = source.blackColor ? source.blackColor() : null;
+    const blackSlot = gf.inputs.blackMenu({ preset: blackPreset, on: cfg.defaultBlack });
+    $('blackRow').appendChild(blackSlot.element);
     const toneSel = $('toneSel');
     gf.tone.modes.list().forEach((m) => { const op = document.createElement('option'); op.value = m.name; op.textContent = m.label; toneSel.appendChild(op); });
     toneSel.value = cfg.toneMode;
@@ -60,7 +62,7 @@
     });
     if (fatal) wheelFig.hidden = true; else drawWheel();
 
-    function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: $('blackChk').checked }; }
+    function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: blackSlot.getBlack() }; }
 
     function drawImage(canvas, img) {
       canvas.width = img.width; canvas.height = img.height;

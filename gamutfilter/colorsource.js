@@ -5,7 +5,7 @@
 //   resolve(s)  -> Promise<{ paints, primaries, white, black }>: paints = [primaries..., white, black?] as { name, hex, scatter, role }.
 //                  Every returned hex has a spectrum in PM.SPECTRA.KS (the mixer reads it from there). A source that has to compute
 //                  spectra (custom colours, later) registers them into that table before resolving: js/mix.js needs no change.
-// A selection is plain data: { source: 'presets', primaries: [pick, pick, pick], black: true }; a pick is a catalog id or, for a colour dragged on the
+// A selection is plain data: { source: 'presets', primaries: [pick, pick, pick], black: false | true | { hex, ... } } (true = the black of presets.js, an object = a black of another lightness); a pick is a catalog id or, for a colour dragged on the
 // wheel, { hex, ... } (resolved by PM.gf.customcolor: spectrum and scatter are computed in the browser). Nothing downstream sees menus.
 // The v1 source 'presets' offers the individual colours of presets.js (PM.paletteColors, from js/palette.js); colour *sets* (PM.GROUPS) are ignored.
 (function () {
@@ -27,6 +27,7 @@
       if (this.catalog().length < gf.config.primaryCount) return 'presets.js needs at least ' + gf.config.primaryCount + ' colours (besides white and black) that have a spectrum.';
       return '';
     },
+    blackColor() { const b = role('black'); return b && hasSpectrum(b.hex) ? { name: b.name, hex: b.hex } : null; },
     catalog() { return all().filter((p) => !p.role && hasSpectrum(p.hex)).map((p) => ({ id: p.name, name: p.name, hex: p.hex })); },
     // picks: a catalog id (string) or a custom pick { hex, ... } (a colour dragged on the wheel, see customcolor.js)
     describePick(pick) {
@@ -52,7 +53,8 @@
       }
       const white = role('white');
       if (!white || !hasSpectrum(white.hex)) return 'The white is not available.';
-      if (sel.black && !(role('black') && hasSpectrum(role('black').hex))) return 'The black is not available.';
+      if (sel.black === true && !(role('black') && hasSpectrum(role('black').hex))) return 'The black is not available.';
+      if (sel.black && typeof sel.black === 'object' && !(gf.customcolor && gf.customcolor.hexOf(sel.black))) return 'The black paint is not a valid RGB value.';
       return '';
     },
     async resolve(sel) {
@@ -65,7 +67,14 @@
         const d = this.describePick(pick);
         primaries.push(d.custom ? await gf.customcolor.paint(pick) : mk(byName(d.id), ''));
       }
-      const white = mk(role('white'), 'white'), black = sel.black ? mk(role('black'), 'black') : null;
+      const white = mk(role('white'), 'white');
+      let black = null;
+      if (sel.black === true) black = mk(role('black'), 'black');
+      else if (sel.black) { // a black of another lightness (the slider): a custom colour with the role 'black', calibrated against the paints that are not black
+        const hex = gf.customcolor.hexOf(sel.black), preset = role('black');
+        black = preset && preset.hex === hex ? mk(preset, 'black')
+          : await gf.customcolor.paint(sel.black, { role: 'black', label: 'Black', pool: all().filter((p) => p.role !== 'black' && hasSpectrum(p.hex)) });
+      }
       return { paints: primaries.concat([white], black ? [black] : []), primaries, white, black };
     },
   };

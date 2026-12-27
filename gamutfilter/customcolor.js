@@ -11,15 +11,16 @@
     const rgb = pick && typeof pick.hex === 'string' ? C.hexToRgb(pick.hex) : null;
     return rgb ? C.rgbToHex(rgb) : null;
   }
-  const nameOf = (hex) => 'Custom (' + C.hexToRgb(hex).join(', ') + ')';
+  const nameOf = (hex, label) => (label || 'Custom') + ' (' + C.hexToRgb(hex).join(', ') + ')';
 
-  // Resolves to { name, hex, scatter, role: '', custom: true, residual }
+  // opts: { role ('' by default, 'black' for the black paint), label ('Custom'), pool (the partners of the scatter calibration, see PM.gf.scatter) }.
+  // Resolves to { name, hex, scatter, role, custom: true, residual }
   async function paint(pick, opts) {
     const hex = hexOf(pick);
     if (!hex) throw new Error('This custom colour is not a valid RGB value.');
     await gf.util.yieldNow(); // the calibration takes about 0.1 s: let the page draw first
-    const cal = gf.scatter.calibrate(hex, opts);
-    return { name: nameOf(hex), hex, scatter: cal.scatter, role: '', custom: true, residual: cal.residual };
+    const o = opts || {}, cal = gf.scatter.calibrate(hex, o.pool ? { pool: o.pool } : undefined);
+    return { name: nameOf(hex, o.label), hex, scatter: cal.scatter, role: o.role || '', custom: true, residual: cal.residual };
   }
 
   gf.customcolor = { hexOf, nameOf, paint };
