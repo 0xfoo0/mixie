@@ -32,6 +32,8 @@
     wheelSpace: 'paint',     // the wheel: 'paint' (centre grey, like mixing paint) or 'hsb' (centre white, like mixing light)
     wheelGrayL: 0.6,         // 'paint': Oklab lightness of the grey in the centre
     wheelSize: 300,          // diameter in CSS pixels
+    hitRadiusMouse: 12,      // a press this close (CSS px) to a selected dot picks it up
+    hitRadiusTouch: 22,      // the same for a finger or a pen
     wheelDim: 0.65,          // how far toward the background the part outside the triangle is faded (0 = not at all, 1 = invisible)
   };
 

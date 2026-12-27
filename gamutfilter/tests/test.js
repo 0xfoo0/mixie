@@ -585,10 +585,21 @@ function randomPixels(n, seed) {
     ok(again.cached === true, 'the same custom colour again hits the table cache (same hex and scatter)');
   }
 
-  section('wheel: colorAt, which the black paint\'s slider uses (on the HSB wheel, the light-mixing one)');
+  section('wheel: dragging maths and colorAt, which the black paint\'s slider uses (on the HSB wheel, the light-mixing one)');
   gf.config.wheelSpace = 'hsb';
   {
     const W = gf.wheel, hsb = W.spaces.hsb;
+    const info = { width: 620, height: 416, cx: 310, cy: 208, R: 180, positions: [[310, 28], [400, 100], [220, 300]] };
+    const p0 = W.pointerToDisc(info, 310, 208);
+    ok(near(p0.x, 0, 1e-12) && near(p0.y, 0, 1e-12) && !p0.outside, 'the centre of the canvas is the centre of the disc');
+    const p1 = W.pointerToDisc(info, 310 + 90, 208 - 90);
+    ok(near(p1.x, 0.5, 1e-12) && near(p1.y, 0.5, 1e-12), 'pointer to unit coordinates (y up)');
+    const p2 = W.pointerToDisc(info, 310 + 500, 208);
+    ok(p2.outside && Math.hypot(p2.x, p2.y) < 1 && Math.hypot(p2.x, p2.y) > 0.99999 && near(p2.y, 0, 1e-9), 'beyond the rim the point is clamped to just inside it, in the same direction', p2);
+    ok(hsb.fromXY(p2.x, p2.y, 50) !== null, 'a clamped point is still a point of the disc (no null colour)');
+    ok(W.pickDot(info, 312, 30, 12) === 0 && W.pickDot(info, 405, 104, 12) === 1 && W.pickDot(info, 330, 150, 12) === -1, 'pickDot: within reach picks the dot, elsewhere nothing');
+    ok(W.pickDot({ positions: [[100, 100], [108, 100]] }, 106, 100, 12) === 1, 'pickDot: the nearest of two close dots wins');
+    ok(W.pickDot(info, 310 + 20, 28, 12) === -1 && W.pickDot(info, 310 + 20, 28, 22) === 0, 'a finger has a larger reach than a mouse');
     const rnd2 = seeded(15);
     let rt = true;
     for (let i = 0; i < 300; i++) {
@@ -824,7 +835,20 @@ function randomPixels(n, seed) {
     ok(PM.paletteColors.every((p) => { const xy = P.toXY(rgbOf(p.hex)); return isFinite(xy[0]) && Math.hypot(xy[0], xy[1]) <= 1.0000001; }), 'every preset lands inside the disc');
     const rHansa = Math.hypot(...P.toXY(rgbOf('#FCD300'))), rUltra = Math.hypot(...P.toXY(rgbOf('#190059')));
     ok(rHansa > 0.95 && rUltra > 0.3 && rUltra < 0.65, 'a vivid yellow is near the rim, a dark blue pigment well inside it', [rHansa, rUltra]);
-    // dragging keeps the lightness, and where the colour cannot be had the dot goes where the colour really is
+    // dragging a dot anywhere: the colour is the one the disc shows under the pointer (the page puts the dot exactly there: the place of a colour computed from its
+    // hex differs a little from the disc's own colouring between the twelve reference hues, so the exact place is kept)
+    {
+      const rd = seeded(33); let same = true;
+      for (let i = 0; i < 400; i++) {
+        const a = rd() * 2 * Math.PI, r = i < 40 ? 0.999999 : Math.sqrt(rd()) * 0.999999, x = r * Math.sin(a), y = r * Math.cos(a), c = W.colorAt(x, y, undefined, P), shown = P.fromXY(x, y).map(Math.round);
+        if (c.rgb.join() !== shown.join()) same = false;
+        if (r > 0.03 && Math.abs(((c.h - (a * 180) / Math.PI + 540) % 360) - 180) > 1e-6) same = false;
+      }
+      ok(same, 'colorAt without a lightness is the colour the disc shows at that point (rounded to whole numbers), and reports the pointer\'s own hue and saturation (the page keeps them, so the dot sits exactly under the pointer)');
+      const mid = W.colorAt(0, 0, undefined, P).rgb;
+      ok(Math.abs(mid[0] - mid[1]) <= 1 && Math.abs(mid[1] - mid[2]) <= 1 && Math.abs(mid[0] - 128) < 8, 'the middle of the disc is the neutral grey');
+    }
+    // with a lightness given (the black paint's slider) the colour keeps it, and where the colour cannot be had the dot goes where the colour really is
     const keep = W.colorAt(0.3, 0.2, 0.55, P), lab1 = C.rgbToOklab(keep.rgb);
     ok(close(lab1[0], 0.55, 0.01) && keep.v === 0.55, 'colorAt keeps the lightness it is given', lab1[0]);
     // a dark colour asked for toward the rim: the lightness never changes, the chroma gives way (the colour sits nearer the centre, on the same ray)

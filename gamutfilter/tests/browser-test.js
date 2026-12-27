@@ -379,16 +379,86 @@ const picture = (w, h) => (x, y) => {
     r = await row(1); pp = await pk(); const hHansa = await hsbOf([252, 211, 0]);
     ok(r.overlay === null && r.value === 'Hansa Yellow' && r.rgb.join() === '252,211,0' && typeof r.pick === 'string' && near2(pp.h, hHansa[0], 1) && near2(pp.s, hHansa[1], 0.6), 'choosing a preset (the one the row started on) works: the fields and the picker show it again', [r, pp]);
 
-    // the colour wheel is only a display
-    const dots = await ev(() => { const c = document.getElementById('wheelCanvas'), rc = c.getBoundingClientRect(), L = PM.gf.ui.state.wheel.canvasInfo; return { left: rc.left, top: rc.top, scale: rc.width / L.width, pos: L.positions }; });
-    const dx = dots.left + dots.pos[2][0] * dots.scale, dy = dots.top + dots.pos[2][1] * dots.scale;
-    await page.mouse.move(dx, dy);
-    const cur = await ev(() => document.getElementById('wheelCanvas').style.cursor + '|' + getComputedStyle(document.getElementById('wheelCanvas')).touchAction);
-    await page.mouse.down(); await page.mouse.move(dx - 60, dy + 50, { steps: 5 }); await page.mouse.up();
-    const after = await Promise.all([0, 1, 2].map(row));
-    ok(after.every((x) => x.overlay === null && typeof x.pick === 'string') && cur === '|auto', 'dragging a dot on the wheel changes nothing: no grab cursor, no touch capture, no colour changed', [cur, after.map((x) => x.pick)]);
-    const ring = await ev(() => { const st = PM.gf.ui.state.wheel, L = st.canvasInfo, p = L.positions[1], ctx = document.getElementById('wheelCanvas').getContext('2d'), d = ctx.getImageData(Math.round((p[0] + 13) * L.dpr), Math.round(p[1] * L.dpr), 1, 1).data; return [d[0], d[1], d[2]]; });
-    ok(ring[2] > 140 && ring[0] < 90, 'the wheel rings the primary the picker is editing (a blue circle round the second dot)', ring);
+    // the colour wheel: its colouring is fixed, and its selected dots can be dragged anywhere
+    const wheelState = () => ev(() => { const st = PM.gf.ui.state.wheel, c = document.getElementById('wheelCanvas'), rc = c.getBoundingClientRect(), L = st.canvasInfo; return { left: rc.left, top: rc.top, scale: rc.width / L.width, pos: L.positions, opos: L.otherPositions, cx: L.cx, cy: L.cy, R: L.R, pts: st.points.map((q) => [q.x, q.y]), dpr: L.dpr }; });
+    const client = (ws, x, y) => [ws.left + (ws.cx + x * ws.R) * ws.scale, ws.top + (ws.cy - y * ws.R) * ws.scale]; // a point of the unit disc -> page coordinates
+    const clientOfDot = (ws, i) => [ws.left + ws.pos[i][0] * ws.scale, ws.top + ws.pos[i][1] * ws.scale];
+    const probe = []; for (let k = 0; k < 7; k++) for (const r of [0.45, 0.85]) probe.push([r * Math.sin(k * 0.9 + (r > 0.5 ? 0.4 : 0)), r * Math.cos(k * 0.9 + (r > 0.5 ? 0.4 : 0))]); // 14 places of the disc
+    // the pixel at each probe place, or null where the (moving) triangle lights it or draws its edge: the dimming follows the triangle, the colouring under it must not change
+    const discPixels = (ws) => ev(([pts, cx, cy, R, dpr]) => { const ctx = document.getElementById('wheelCanvas').getContext('2d'), st = PM.gf.ui.state.wheel, reg = st.region, P3 = st.points, segDist = (a, b, x, y) => { const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a.x + t * dx - x, a.y + t * dy - y); }, nearEdge = (x, y) => [0, 1, 2].some((k) => segDist(P3[k], P3[(k + 1) % 3], x, y) < 0.07); return pts.map(([x, y]) => (reg.inside(x, y) || nearEdge(x, y) ? null : Array.from(ctx.getImageData(Math.round((cx + x * R) * dpr), Math.round((cy - y * R) * dpr), 1, 1).data).join())); }, [probe, ws.cx, ws.cy, ws.R, ws.dpr]);
+    // names and lines move with the dots and may cover a probe place; the colouring is the same if nearly all places that can be compared are
+    const sameDisc = (a, b) => { const both = a.map((v, i) => [v, b[i]]).filter(([x, y]) => x !== null && y !== null); return a.length === b.length && both.length >= 5 && both.filter(([x, y]) => x !== y).length <= 2; };
+
+    await page.click('#slots .slot:nth-child(3) .swatch');
+    let ws = await wheelState();
+    const disc3 = await discPixels(ws);
+    await page.click('#slots .slot:nth-child(2) .swatch');
+    const ws2 = await wheelState(), disc2 = await discPixels(ws2);
+    ok(sameDisc(disc2, disc3), 'the colouring of the disc does not depend on which primary is active', [disc2, disc3]);
+
+    // hover and press: a selected dot is grabbable, nothing else is
+    let dx = clientOfDot(ws2, 2);
+    await page.mouse.move(dx[0] + 3, dx[1] + 2);
+    const cur1 = await ev(() => document.getElementById('wheelCanvas').style.cursor + '|' + getComputedStyle(document.getElementById('wheelCanvas')).touchAction);
+    const od = [ws2.left + ws2.opos[2][0] * ws2.scale, ws2.top + ws2.opos[2][1] * ws2.scale]; // an unselected colour's dot
+    await page.mouse.move(od[0], od[1]);
+    const cur2 = await ev(() => document.getElementById('wheelCanvas').style.cursor);
+    ok(cur1 === 'grab|auto' && cur2 === '', 'over a selected dot the cursor is a hand; over an unselected dot or empty wheel it is not', [cur1, cur2]);
+    const touchPrevented = (x, y) => ev(([cx0, cy0]) => { const c = document.getElementById('wheelCanvas'), t = new Touch({ identifier: 7, target: c, clientX: cx0, clientY: cy0 }), e = new TouchEvent('touchstart', { touches: [t], targetTouches: [t], changedTouches: [t], cancelable: true, bubbles: true }); c.dispatchEvent(e); return e.defaultPrevented; }, [x, y]);
+    const onDot = clientOfDot(ws2, 2), offDot = client(ws2, -0.6, 0.3);
+    ok((await touchPrevented(onDot[0] + 5, onDot[1])) === true && (await touchPrevented(offDot[0], offDot[1])) === false && (await touchPrevented(ws2.left + 4, ws2.top + 4)) === false, 'a finger landing on a dot does not scroll the page; one landing anywhere else on the canvas (empty disc, the margins) does, so scrolling past the wheel cannot pick a colour', [await touchPrevented(onDot[0] + 5, onDot[1]), await touchPrevented(offDot[0], offDot[1])]);
+    const before = await Promise.all([0, 1, 2].map(row));
+    await page.mouse.move(od[0], od[1]); await page.mouse.down(); await page.mouse.move(od[0] - 40, od[1] - 40, { steps: 4 }); await page.mouse.up();
+    const [ex, ey] = client(ws2, 0.1, -0.7);
+    await page.mouse.move(ex, ey); await page.mouse.down(); await page.mouse.move(ex + 20, ey + 10, { steps: 4 }); await page.mouse.up(); // empty wheel (no dot near)
+    const same = await Promise.all([0, 1, 2].map(row));
+    ok(same.every((x, i) => JSON.stringify(x.pick) === JSON.stringify(before[i].pick)), 'pressing an unselected dot or empty wheel changes nothing', same.map((x) => x.pick));
+
+    // drag a dot (the third, not the active row now) to a place; the colour is the one the disc shows there and the dot sits under the pointer
+    const discAt = (x, y) => ev(([a, b]) => PM.gf.wheel.defaultSpace().fromXY(a, b).map(Math.round), [x, y]);
+    const dragTo = async (i, x, y, steps = 6) => { const d0 = clientOfDot(await wheelState(), i), [gx, gy] = client(ws2, x, y); await page.mouse.move(d0[0], d0[1]); await page.mouse.down(); await page.mouse.move(gx, gy, { steps }); await page.mouse.up(); return [gx, gy]; };
+    const dotNow = async (i) => clientOfDot(await wheelState(), i);
+    let [gx, gy] = await dragTo(2, -0.35, -0.5);
+    r = await row(2);
+    let dd = await dotNow(2), shown = await discAt(-0.35, -0.5);
+    ok(r.active && !(await row(1)).active && r.idx === -1 && typeof r.pick === 'object' && r.overlay === '(' + r.rgb.join(', ') + ')', 'dragging the (inactive) third dot makes it the active row and its colour a custom one: the menu shows (r, g, b) with nothing selected, the fields follow', r);
+    ok(r.rgb.every((v, k) => Math.abs(Number(v) - shown[k]) <= 1), 'its colour is the one the wheel shows at that place', [r.rgb, shown]);
+    ok(Math.hypot(dd[0] - gx, dd[1] - gy) < 3, 'and the dot is under the pointer (within 3 px)', [dd[0] - gx, dd[1] - gy]);
+    let pp2 = await pk(), hh2 = await hsbOf(r.rgb.map(Number));
+    ok(near2(pp2.h, hh2[0], 1) && near2(pp2.s, hh2[1], 0.6) && near2(pp2.v, hh2[2], 0.6), 'and the colour picker moved to the new colour', [pp2, hh2]);
+    const discAfter = await discPixels(await wheelState());
+    ok(sameDisc(discAfter, disc3), 'the colouring of the disc did not change while dragging (where the triangle does not light it)', [disc3, discAfter]);
+    // anywhere: the middle (a neutral grey), the rim, a bright place and a dark one (the dot goes there although a dark colour could not have that chroma)
+    const spots = [[0.001, 0.001, 'the middle'], [0.97, 0.2, 'the right rim'], [-0.2, 0.93, 'near the top rim'], [0.05, -0.97, 'the bottom rim']];
+    for (const [x, y, name] of spots) {
+      const [px2, py2] = await dragTo(2, x, y, 8);
+      const rr3 = await row(2), d2 = await dotNow(2), sh = await discAt(x, y);
+      ok(rr3.rgb.every((v, k) => Math.abs(Number(v) - sh[k]) <= 1) && Math.hypot(d2[0] - px2, d2[1] - py2) < 3, 'dragging to ' + name + ': the colour is the wheel\'s there and the dot is under the pointer', [rr3.rgb, sh, d2[0] - px2, d2[1] - py2]);
+    }
+    await dragTo(2, 0.001, 0.001, 4);
+    const grey = await row(2);
+    ok(grey.rgb.every((v) => Math.abs(Number(v) - Number(grey.rgb[0])) <= 3), 'the middle of the wheel is a neutral grey', grey.rgb);
+    // far outside the rim: clamped to the rim
+    ws = await wheelState();
+    const [fx, fy] = client(ws, 1.7, 0.3), d3 = await dotNow(2);
+    await page.mouse.move(d3[0], d3[1]); await page.mouse.down(); await page.mouse.move(fx, fy, { steps: 5 }); await page.mouse.up();
+    ws = await wheelState();
+    const edge = Math.hypot(ws.pts[2][0], ws.pts[2][1]), dirOk = near2(Math.atan2(ws.pts[2][0], ws.pts[2][1]), Math.atan2(1.7, 0.3), 0.02);
+    ok(edge > 0.995 && edge <= 1.0001 && dirOk, 'dragging beyond the rim puts the dot on the rim, in the direction of the pointer', [edge, ws.pts[2]]);
+    // the picker sets the brightness afterwards, the wheel's colouring stays
+    const g2 = await pk();
+    await page.mouse.click(g2.sv.l + g2.sv.w * 0.8, g2.sv.t + g2.sv.ht * 0.15);
+    ok(sameDisc(await discPixels(await wheelState()), disc3), 'changing the brightness in the colour picker does not change the wheel\'s colouring');
+    // a finger: touch events reach farther (22 px) than a mouse (12 px)
+    ws = await wheelState(); const d0 = clientOfDot(ws, 0);
+    const far17 = [d0[0] + 17, d0[1]];
+    const grabbed = (pointerType) => ev(([x, y, t]) => { const c = document.getElementById('wheelCanvas'); c.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, pointerId: 41, pointerType: t, button: 0, bubbles: true, cancelable: true })); const g = c.style.cursor; c.dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y, pointerId: 41, pointerType: t, bubbles: true })); return g; }, [far17[0], far17[1], pointerType]);
+    const gm = await grabbed('mouse'), gt = await grabbed('touch');
+    ok(gm !== 'grabbing' && gt === 'grabbing', 'a press 17 px from a dot misses it with a mouse (reach 12) and takes it with a finger (reach 22)', [gm, gt]);
+    const ring = await ev(() => { const st = PM.gf.ui.state.wheel, L = st.canvasInfo, p = L.positions[0], ctx = document.getElementById('wheelCanvas').getContext('2d'), d = ctx.getImageData(Math.round((p[0] + 13) * L.dpr) - 3, Math.round(p[1] * L.dpr) - 3, 7, 7).data; let best = [255, 255, 255]; for (let i = 0; i < d.length; i += 4) if (d[i + 2] - d[i] > best[2] - best[0]) best = [d[i], d[i + 1], d[i + 2]]; return best; }); // the bluest pixel next to where the ring should be
+    ok(ring[2] > 140 && ring[0] < 90, 'the wheel rings the primary that is being edited (a blue circle round the first dot, which the finger just took)', ring);
+    await page.select('#slots .slot:nth-child(1) select', 'Cadmium Red Pale Hue');
+    await page.select('#slots .slot:nth-child(3) select', 'Ultramarine');
 
     // duplicates typed in, and Apply with a typed colour
     await upload(small);

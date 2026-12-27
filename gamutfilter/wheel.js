@@ -7,6 +7,7 @@
 //   layout            primaries [{ name, hex }] -> points on the disc + the region
 //   renderPixels      RGBA array of the wheel (no canvas needed)
 //   layerPixels       the two full-disc layers (lit, dimmed) a draw is composed from, cached
+//   pointerToDisc, pickDot, colorAt   the maths of dragging (pure): the point under the pointer, the dot within reach, the colour of a point
 //   draw              the only canvas code: composes the layers, then lines + dots + names
 (function () {
   const PM = (window.PM = window.PM || {});
@@ -338,7 +339,21 @@
     return lay;
   }
 
-  // The colour for a point of the disc at lightness v: { rgb (rounded), hex, h, s (where the colour really is: nearer the centre than the point when the
+  // ---- pointer maths for dragging (pure; px, py are in the canvas's own CSS pixels, i.e. canvasInfo.width wide) ----
+  // The point of the disc under the pointer, clamped to the rim: { x, y, r (before clamping), outside }
+  function pointerToDisc(info, px, py) {
+    let x = (px - info.cx) / info.R, y = (info.cy - py) / info.R;
+    const r = Math.hypot(x, y);
+    if (r > 1) { x = (x / r) * 0.999999; y = (y / r) * 0.999999; } // just inside the rim, so the point is still on the disc after rounding
+    return { x, y, r, outside: r > 1 };
+  }
+  // Index of the nearest dot (of info.positions, the selected colours) within `radius` CSS pixels of the pointer, or -1.
+  function pickDot(info, px, py, radius) {
+    let best = -1, bd = radius;
+    info.positions.forEach((p, i) => { const d = Math.hypot(p[0] - px, p[1] - py); if (d <= bd) { bd = d; best = i; } });
+    return best;
+  }
+  // The colour for a point of the disc; v undefined: the colour the disc shows there (what a drag picks). With v: the colour of that point at lightness v: { rgb (rounded), hex, h, s (where the colour really is: nearer the centre than the point when the
   // chroma had to be reduced), ph, ps (the point asked for), v }.
   function colorAt(x, y, v, space) {
     space = space || defaultSpace();
@@ -347,5 +362,5 @@
     return { rgb, hex: C.rgbToHex(rgb), h: hs[0], s: hs[1], ph: ask[0], ps: ask[1], v };
   }
 
-  gf.wheel = { spaces, defaultSpace, colorAt, triangleRegion, layout, placeDots, nudgeLabels, renderPixels, layerPixels, draw };
+  gf.wheel = { spaces, defaultSpace, colorAt, pointerToDisc, pickDot, triangleRegion, layout, placeDots, nudgeLabels, renderPixels, layerPixels, draw };
 })();

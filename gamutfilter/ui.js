@@ -1,7 +1,8 @@
 // Page controller of gamutfilter.html: inputs -> selection (plain data) -> pipeline -> results. DOM only; the work is done by
 // PM.gf.sources / imageio / engine / wheel. The Original/Output images always describe the selection that was applied (a menu
-// changed afterwards does not touch them until the next click). The colour wheel is a live view of the three primaries (it cannot be
-// operated); the colour picker next to it edits the ACTIVE primary (the row last pressed or focused), linked with that row's menu and R, G, B fields.
+// changed afterwards does not touch them until the next click). The colour wheel is a live view of the three primaries; its colouring is fixed. Dragging a
+// primary's dot to any place of the disc sets that primary to the colour the disc shows there. The colour picker next to it edits the ACTIVE primary (the row
+// last pressed or focused or dragged), and is where brightness is set; menu, R, G, B fields, picker and wheel are all linked.
 (function () {
   const PM = (window.PM = window.PM || {});
   const gf = (PM.gf = PM.gf || {});
@@ -43,12 +44,15 @@
     toneSel.value = cfg.toneMode;
     if (fatal) { say(fatal); applyBtn.disabled = true; }
 
-    // The wheel is a live view of the CURRENT colours (the images below describe the applied selection); it is not interactive.
+    // The wheel is a live view of the CURRENT colours (the images below describe the applied selection).
+    // exact[i]: where a colour that was dragged really is on the wheel (its 8-bit hex is too coarse to give the place back, dark colours most of all);
+    // used while the primary still has that hex.
+    const exact = [];
     function drawWheel() {
       if (fatal) return;
       const colors = slots.map((sl) => sl.getColor()).filter(Boolean);
       if (colors.length !== cfg.primaryCount) return;
-      const primaries = colors.map((c) => ({ name: c.name, hex: c.hex, hs: c.hs }));
+      const primaries = colors.map((c, i) => ({ name: c.name, hex: c.hex, hs: exact[i] && exact[i].hex === c.hex ? exact[i].hs : undefined }));
       const picked = colors.map((c) => c.id).filter(Boolean);
       const others = catalog.filter((c) => picked.indexOf(c.id) < 0).map((c) => ({ name: c.name, hex: c.hex })); // every colour not selected: a dot, no lines
       const lay = gf.wheel.draw($('wheelCanvas'), primaries, { others, active });
@@ -67,7 +71,18 @@
       sl.onChange(() => { if (i === active) picker.set(sl.getHsb()); drawWheel(); }); // a menu choice or typed numbers move the picker too
       sl.onActivate(() => { if (active !== i) activate(i); });
     });
-    if (fatal) { wheelFig.hidden = true; $('pickerCol').hidden = true; } else activate(0);
+    if (fatal) { wheelFig.hidden = true; $('pickerCol').hidden = true; } else {
+      activate(0);
+      gf.wheelinput.attach($('wheelCanvas'), {
+        info: () => state.wheel && state.wheel.canvasInfo,
+        get space() { return gf.wheel.defaultSpace(); },
+        onDrag(i, c) {
+          if (i !== active) activate(i);
+          exact[i] = { hex: c.hex, hs: [c.h, c.s] };
+          slots[i].setRgb(c.rgb); // the same path as typed numbers: the colour becomes custom, the menu, fields and picker follow, the wheel is redrawn
+        },
+      });
+    }
 
     function selection() { return { source: source.name, primaries: slots.map((s) => s.getPick()), black: blackSlot.getBlack() }; }
 
