@@ -1,18 +1,16 @@
 // The brightness fit ("tone"): a stage between "pixel -> Oklab" and "table lookup" (PLAN.md F12).
 // Without it every pixel is mapped to the nearest mixable colour independently, so everything darker (or lighter) than what the paints can
 // reach collapses onto one boundary colour and the shadows go flat. The fit remaps lightness, in an order-preserving way, into the range the
-// paints can reach before the nearest colour is looked up. It needs the image (what range it spans) and the gamut (what range the paints
-// span), so it is computed at filter time and is not part of the cached table.
-//   profile(table, opts)      -> what the gamut offers (darkest/lightest colour, and the "effective" range with room for hue and chroma)
-//   analyze(img, opts)        -> lightness statistics of the image (histogram, percentiles), from a regular grid of at most opts.analysisPixels pixels
-//   modes.get(name).fit(stats, profile, opts) -> a curve { mode, label, params, identity, analytic(L), lut, map(lab, out) }
-// A mode is { name, label, fit }. Modes: 'none' (identity), 'compress' (only squeezes what lies outside the reachable range),
-// 'stretch' (the image's range onto the paints' range). Curves act on L only in v1, but `map` takes a whole Oklab colour so a mode may later
-// use chroma or hue; the pixel loop uses `lut` directly when the curve only changes L.
+// paints can reach before the nearest colour is looked up: the image's lightness range (its 0.5%..99.5% percentiles) is stretched onto the paints' range.
+// It needs the image (what range it spans) and the gamut (what range the paints span), so it is computed at filter time and is not part of the cached table.
+//   profile(table, opts)       -> what the gamut offers (darkest/lightest colour, and the "effective" range with room for hue and chroma)
+//   analyze(img, opts)         -> lightness statistics of the image (histogram, percentiles), from a regular grid of at most opts.analysisPixels pixels
+//   fit(stats, profile, opts)  -> a curve { params, identity, analytic(L), lut, lutSize, map(lab, out) }
+//   identityCurve()            -> the curve that changes nothing (what the engine is given to skip the fit)
+// The curve acts on L only, but `map` takes a whole Oklab colour; the pixel loop uses `lut` directly.
 (function () {
   const PM = (window.PM = window.PM || {});
   const gf = (PM.gf = PM.gf || {});
-  const registry = {}, order = [];
   const LUT_N = 4096, HIST_N = 2048, SLICE = 0.02;
 
   // ---- the gamut ----
@@ -80,11 +78,11 @@
   }
 
   // ---- curves ----
-  function makeCurve(mode, label, params, analytic, identity) {
+  function makeCurve(params, analytic, identity) {
     const lut = new Float32Array(LUT_N + 1);
     for (let i = 0; i <= LUT_N; i++) lut[i] = identity ? i / LUT_N : analytic(i / LUT_N);
     return {
-      mode, label, params, identity: !!identity, analytic, lut, lutSize: LUT_N,
+      params, identity: !!identity, analytic, lut, lutSize: LUT_N,
       map(lab, out) { // whole-colour interface (the pixel loop reads `lut` itself)
         let x = lab[0] * LUT_N;
         x = x < 0 ? 0 : x > LUT_N ? LUT_N : x;
@@ -95,74 +93,26 @@
       },
     };
   }
-  const identityCurve = (mode, label, params) => makeCurve(mode, label, params || {}, (L) => L, true);
+  const identityCurve = (params) => makeCurve(params || {}, (L) => L, true);
 
-  // below `lo` -> `floor`; from `K` up -> unchanged; in between a monotone cubic Hermite curve with the secant slope at `lo` and slope 1 at `K`
-  // (limited to 3 x secant where that would otherwise break monotonicity), so there is no visible kink where the squeeze starts.
-  function toe(lo, K, floor) {
-    const h = K - lo, s = (K - floor) / h, m0 = s, m1 = Math.min(1, 3 * s);
-    return function (L) {
-      if (L <= lo) return floor;
-      if (L >= K) return L;
-      const t = (L - lo) / h, t2 = t * t, t3 = t2 * t;
-      return (2 * t3 - 3 * t2 + 1) * floor + (t3 - 2 * t2 + t) * h * m0 + (-2 * t3 + 3 * t2) * K + (t3 - t2) * h * m1;
-    };
+  // The paints' full range: the image's [lo, hi] lightness is mapped linearly onto the range the paints can reach (below lo and above hi the ends hold).
+  // An empty analysis, or an image with (almost) no lightness range, is left alone: stretching a nearly flat image would only blow up its noise.
+  function fit(stats, prof, opts) {
+    const o = Object.assign({}, gf.config, opts || {}), range = targetRange(prof, o), dark = range[0], light = range[1];
+    const params = { lo: stats.lo, hi: stats.hi, dark, light, skipped: '' };
+    if (!stats.count) { params.skipped = 'empty'; return identityCurve(params); }
+    if (stats.hi - stats.lo < o.toneMinSpan) { params.skipped = 'flat'; return identityCurve(params); }
+    const k = (light - dark) / (stats.hi - stats.lo);
+    return makeCurve(params, (L) => (L <= stats.lo ? dark : L >= stats.hi ? light : dark + (L - stats.lo) * k), false);
   }
-
-  function register(mode) {
-    if (!mode || typeof mode.name !== 'string' || typeof mode.fit !== 'function') throw new Error('a tone mode needs a name and fit(stats, profile, opts)');
-    if (!registry[mode.name]) order.push(mode.name);
-    registry[mode.name] = mode;
-    return mode;
-  }
-
-  register({
-    name: 'none', label: 'Closest colour only',
-    fit: () => identityCurve('none', 'Closest colour only'),
-  });
-
-  register({
-    name: 'compress', label: 'Keep shadows and highlights',
-    fit(stats, prof, opts) {
-      const o = Object.assign({}, gf.config, opts || {}), range = targetRange(prof, o), dark = range[0], light = range[1];
-      const knee = Math.min(0.45, Math.max(0.05, o.toneKnee)), span = light - dark;
-      const params = { lo: stats.lo, hi: stats.hi, dark, light, knee, darkActive: false, lightActive: false };
-      if (!stats.count) return identityCurve('compress', this.label, params);
-      const kLo = dark + knee * span, kHi = light - knee * span;
-      params.darkActive = stats.lo < dark - 1e-6; params.lightActive = stats.hi > light + 1e-6;
-      if (!params.darkActive && !params.lightActive) return identityCurve('compress', this.label, params);
-      const dk = params.darkActive ? toe(stats.lo, kLo, dark) : null;
-      const sh = params.lightActive ? toe(1 - stats.hi, 1 - kHi, 1 - light) : null; // the same curve seen from the light end
-      params.kneeLow = kLo; params.kneeHigh = kHi;
-      const analytic = (L) => (dk && L < kLo ? dk(L) : sh && L > kHi ? 1 - sh(1 - L) : L);
-      return makeCurve('compress', this.label, params, analytic, false);
-    },
-  });
-
-  register({
-    name: 'stretch', label: "Use the paints' full range",
-    fit(stats, prof, opts) {
-      const o = Object.assign({}, gf.config, opts || {}), range = targetRange(prof, o), dark = range[0], light = range[1];
-      const params = { lo: stats.lo, hi: stats.hi, dark, light, skipped: '' };
-      if (!stats.count) { params.skipped = 'empty'; return identityCurve('stretch', this.label, params); }
-      if (stats.hi - stats.lo < o.toneMinSpan) { params.skipped = 'flat'; return identityCurve('stretch', this.label, params); } // a (nearly) flat image would only have its noise blown up
-      const k = (light - dark) / (stats.hi - stats.lo);
-      return makeCurve('stretch', this.label, params, (L) => (L <= stats.lo ? dark : L >= stats.hi ? light : dark + (L - stats.lo) * k), false);
-    },
-  });
 
   // a sentence for the page about what was done
   function describe(curve, stats) {
     const f = (v) => v.toFixed(2), p = curve.params;
-    if (curve.mode === 'none') return '';
-    if (curve.mode === 'stretch' && p.skipped === 'flat') return 'Brightness: the image is nearly flat, so it was left as it is.';
-    if (curve.mode === 'stretch' && p.skipped) return '';
-    if (curve.identity) return 'Brightness: the image already fits what the paints can reach (lightness ' + f(stats.lo) + ' to ' + f(stats.hi) + '), so nothing was changed.';
+    if (p.skipped === 'flat') return 'Brightness: the image is nearly flat, so it was left as it is.';
+    if (p.skipped) return '';
     return 'Brightness fitted: the image spans lightness ' + f(stats.lo) + ' to ' + f(stats.hi) + ', these paints ' + f(p.dark) + ' to ' + f(p.light) + ' (Oklab L).';
   }
 
-  gf.tone = {
-    profile, targetRange, analyze, percentile, describe, identityCurve,
-    modes: { register, get(name) { if (!registry[name]) throw new Error('unknown brightness mode "' + name + '" (known: ' + order.join(', ') + ')'); return registry[name]; }, names: () => order.slice(), list: () => order.map((n) => ({ name: n, label: registry[n].label })) },
-  };
+  gf.tone = { profile, targetRange, analyze, percentile, fit, describe, identityCurve };
 })();

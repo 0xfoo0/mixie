@@ -23,8 +23,9 @@ const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 const rgbOf = (hex) => C.hexToRgb(hex);
 
 // Coarse settings keep the many builds fast; the shipped settings are used in the sections that say so.
-const COARSE = { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' }; // 'none': these sections test the plain nearest-colour filter
-const SHIPPED = { sliceMs: 1000, tone: 'none' };
+const PLAIN = gf.tone.identityCurve(); // passed as `curve` to skip the brightness fit: the sections that use it test the plain nearest-colour filter
+const COARSE = { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, curve: PLAIN };
+const SHIPPED = { sliceMs: 1000, curve: PLAIN };
 const src = gf.sources.get('presets');
 const SEL5 = { source: 'presets', primaries: ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'], black: true };
 const SEL4 = Object.assign({}, SEL5, { black: false });
@@ -352,7 +353,7 @@ function randomPixels(n, seed) {
   section('tone: the brightness fit (profile, analysis, curves)');
   {
     const LIGHT_NO_BLACK = { source: 'presets', primaries: ['Alizarin Crimson Hue', 'Lemon Yellow Hue', 'Cerulean Blue Hue'], black: false };
-    const TONE_BUILD = { voxel: 0.01, randomSamples: 250000, seed: 7, sliceMs: 1000, tone: 'none' };
+    const TONE_BUILD = { voxel: 0.01, randomSamples: 250000, seed: 7, sliceMs: 1000 };
     const T = gf.tone, g = await gf.engine.build((await src.resolve(LIGHT_NO_BLACK)).paints, TONE_BUILD), t = g.table;
     const prof = g.profile;
     // profile = brute force over the representatives
@@ -384,80 +385,51 @@ function randomPixels(n, seed) {
     ok(T.analyze(image(3, 3, () => [1, 2, 3, 0])).count === 0, 'analyze: all transparent -> empty');
     ok(T.analyze(bigImg).hist.join() === bst.hist.join(), 'analyze is deterministic');
 
-    // curves, on made-up statistics and a made-up gamut so the numbers are exact
+    // the curve, on made-up statistics and a made-up gamut so the numbers are exact
     const fake = { darkest: 0.40, lightest: 0.98, effDark: 0.42, effLight: 0.97, slices: null };
-    const O = { toneRange: 'effective', toneKnee: 0.3, toneMinSpan: 0.05 };
+    const O = { toneRange: 'effective', toneMinSpan: 0.05 };
     const stat = (lo, hi) => ({ count: 100, lo, hi, min: lo, max: hi, hist: null });
     const grid = Array.from({ length: 2001 }, (_, i) => i / 2000);
-    const none = T.modes.get('none').fit(stat(0, 1), fake, O);
-    ok(none.identity && grid.every((L) => none.lut[Math.round(L * none.lutSize)] === Math.round(L * none.lutSize) / none.lutSize), 'none: identity');
-    const cmp = T.modes.get('compress').fit(stat(0.05, 0.99), fake, O), p = cmp.params;
-    ok(!cmp.identity && p.darkActive && p.lightActive && p.dark === 0.42 && p.light === 0.97, 'compress: both ends are active when the image exceeds the range', p);
-    let mono = true, within = true;
-    for (let i = 1; i < grid.length; i++) if (cmp.analytic(grid[i]) < cmp.analytic(grid[i - 1]) - 1e-12) mono = false;
-    for (const L of grid) if (L >= p.lo && L <= p.hi) { const v = cmp.analytic(L); if (v < p.dark - 1e-9 || v > p.light + 1e-9) within = false; }
-    ok(mono, 'compress: monotone non-decreasing');
-    ok(within, 'compress: the image\'s range lands inside the paints\' range');
-    ok(near(cmp.analytic(p.lo), p.dark, 1e-12) && near(cmp.analytic(p.hi), p.light, 1e-12) && cmp.analytic(0) === p.dark && cmp.analytic(1) === p.light, 'compress: lo -> dark end, hi -> light end, beyond the percentiles it clamps');
-    ok(grid.every((L) => L < p.kneeLow || L > p.kneeHigh || cmp.analytic(L) === L), 'compress: exactly the identity between the knees');
-    const eps = 1e-6, slopeAt = (f, x) => (f(x) - f(x - eps)) / eps;
-    ok(near(cmp.analytic(p.kneeLow), p.kneeLow, 1e-9) && slopeAt(cmp.analytic, p.kneeLow) > 0.9 && near(slopeAt(cmp.analytic, p.kneeLow + 2 * eps), 1, 1e-6), 'compress: continuous at the knee, slope 0.9+ on the squeezed side (heavy squeeze) and 1 above', slopeAt(cmp.analytic, p.kneeLow));
-    const mild = T.modes.get('compress').fit(stat(0.2, 0.9), fake, O);
-    ok(near(slopeAt(mild.analytic, mild.params.kneeLow), 1, 1e-4), 'compress: slope exactly 1 at the knee when the squeeze is mild (no kink)', slopeAt(mild.analytic, mild.params.kneeLow));
-    const hs = (cmp.analytic(p.kneeHigh) - cmp.analytic(p.kneeHigh - eps)) / eps;
-    ok(near(cmp.analytic(p.kneeHigh), p.kneeHigh, 1e-9) && near(hs, 1, 0.02), 'compress: the light end behaves the same way', hs);
-    ok(T.modes.get('compress').fit(stat(0.5, 0.9), fake, O).identity, 'compress: an image that already fits gets the identity');
-    const dOnly = T.modes.get('compress').fit(stat(0.05, 0.9), fake, O);
-    ok(dOnly.params.darkActive && !dOnly.params.lightActive && dOnly.analytic(0.95) === 0.95, 'compress: only the end that is out of range is touched');
-    const steep = T.modes.get('compress').fit(stat(0.0, 0.9), { darkest: 0.9, lightest: 0.98, effDark: 0.9, effLight: 0.98, slices: null }, Object.assign({}, O, { toneRange: 'darkest' }));
-    let mono2 = true; for (let i = 1; i < grid.length; i++) if (steep.analytic(grid[i]) < steep.analytic(grid[i - 1]) - 1e-12) mono2 = false;
-    ok(mono2, 'compress: stays monotone even for a very heavy squeeze');
-    let bakeErr = 0; const rr = seeded(3);
-    for (let i = 0; i < 2000; i++) { const L = rr(), o3 = cmp.map([L, 0.1, -0.2], [0, 0, 0]); bakeErr = Math.max(bakeErr, Math.abs(o3[0] - cmp.analytic(L))); if (o3[1] !== 0.1 || o3[2] !== -0.2) bakeErr = 9; }
-    ok(bakeErr < 1e-3, 'the baked table follows the analytic curve within 1e-3, and a, b pass through', bakeErr);
-    const str = T.modes.get('stretch').fit(stat(0.05, 0.99), fake, O);
+    const idc = T.identityCurve();
+    ok(idc.identity && grid.every((L) => idc.lut[Math.round(L * idc.lutSize)] === Math.round(L * idc.lutSize) / idc.lutSize), 'identityCurve: identity');
+    const str = T.fit(stat(0.05, 0.99), fake, O);
     let mono3 = true; for (let i = 1; i < grid.length; i++) if (str.analytic(grid[i]) < str.analytic(grid[i - 1]) - 1e-12) mono3 = false;
-    ok(near(str.analytic(0.05), 0.42, 1e-12) && near(str.analytic(0.99), 0.97, 1e-12) && mono3 && near(str.analytic(0.52), 0.695, 1e-9), 'stretch: lo -> dark end, hi -> light end, linear, monotone', str.analytic(0.52));
-    ok(near(T.modes.get('stretch').fit(stat(0.55, 0.65), fake, O).analytic(0.55), 0.42, 1e-12), 'stretch also expands a low-contrast image');
-    const fl = T.modes.get('stretch').fit(stat(0.50, 0.52), fake, O);
-    ok(fl.identity && fl.params.skipped === 'flat', 'stretch: a nearly flat image is left alone');
-    ok(T.modes.get('stretch').fit({ count: 0, lo: 0, hi: 0 }, fake, O).identity && T.modes.get('compress').fit({ count: 0, lo: 0, hi: 0 }, fake, O).identity, 'an empty analysis gives identity curves');
-    ok(T.describe(str, stat(0.05, 0.99)).indexOf('0.05 to 0.99') >= 0 && T.describe(none, stat(0, 1)) === '' && /nearly flat/.test(T.describe(fl, stat(0.5, 0.52))), 'describe() sentences');
-    let threw = false; try { T.modes.get('nope'); } catch (e) { threw = /unknown brightness mode/.test(e.message); }
-    ok(threw && T.modes.names().join() === 'none,compress,stretch' && T.modes.list()[2].label === "Use the paints' full range", 'registry: names, labels, unknown mode is an error');
-    ok(gf.config.toneMode === 'stretch' && gf.config.toneRange === 'effective', 'defaults: stretch, effective range');
+    ok(near(str.analytic(0.05), 0.42, 1e-12) && near(str.analytic(0.99), 0.97, 1e-12) && mono3 && near(str.analytic(0.52), 0.695, 1e-9), 'fit: lo -> dark end, hi -> light end, linear, monotone', str.analytic(0.52));
+    ok(str.analytic(0) === 0.42 && str.analytic(1) === 0.97, 'fit: beyond lo and hi the ends hold');
+    ok(near(T.fit(stat(0.55, 0.65), fake, O).analytic(0.55), 0.42, 1e-12), 'fit also expands a low-contrast image');
+    const fl = T.fit(stat(0.50, 0.52), fake, O);
+    ok(fl.identity && fl.params.skipped === 'flat', 'fit: a nearly flat image is left alone');
+    ok(T.fit({ count: 0, lo: 0, hi: 0 }, fake, O).identity, 'an empty analysis gives the identity curve');
+    ok(T.describe(str, stat(0.05, 0.99)).indexOf('0.05 to 0.99') >= 0 && /nearly flat/.test(T.describe(fl, stat(0.5, 0.52))) && T.describe(T.fit({ count: 0, lo: 0, hi: 0 }, fake, O), stat(0, 0)) === '', 'describe() sentences');
+    let bakeErr = 0; const rr = seeded(3);
+    for (let i = 0; i < 2000; i++) { const L = rr(), o3 = str.map([L, 0.1, -0.2], [0, 0, 0]); bakeErr = Math.max(bakeErr, Math.abs(o3[0] - str.analytic(L))); if (o3[1] !== 0.1 || o3[2] !== -0.2) bakeErr = 9; }
+    ok(bakeErr < 1e-3, 'the baked table follows the analytic curve within 1e-3, and a, b pass through', bakeErr);
+    ok(gf.config.toneRange === 'effective' && gf.tone.modes === undefined, 'defaults: the effective range; there is one brightness fit, no mode registry');
 
     // pipeline: a grey ramp through the light trio WITHOUT black
     const ramp = image(256, 1, (x) => [x, x, x]);
     const Lout = (o, i) => C.rgbToOklab([o.data[4 * i], o.data[4 * i + 1], o.data[4 * i + 2]])[0];
     const plateau = (o) => { const m = {}; let best = 0; for (let i = 0; i < 256; i++) { const k = o.data[4 * i] + ',' + o.data[4 * i + 1] + ',' + o.data[4 * i + 2]; m[k] = (m[k] || 0) + 1; best = Math.max(best, m[k]); } return best / 256; };
     const distinct = (o, from, to) => new Set(Array.from({ length: to - from }, (_, i) => o.data.slice(4 * (from + i), 4 * (from + i) + 3).join())).size;
-    const oNone = await gf.engine.filter(g, ramp, { tone: 'none' }), oStr = await gf.engine.filter(g, ramp, { tone: 'stretch' }), oCmp = await gf.engine.filter(g, ramp, { tone: 'compress' });
-    ok(plateau(oNone) >= 0.25, 'without the fit about a third of the ramp collapses to one colour (the problem)', plateau(oNone));
-    for (const [name, o] of [['stretch', oStr], ['compress', oCmp]]) {
-      let nonDec = true; for (let i = 1; i < 256; i++) if (Lout(o, i) < Lout(o, i - 1) - 0.004) nonDec = false;
-      ok(nonDec, name + ': output lightness never goes down along the ramp');
-      ok(name === 'stretch' ? plateau(o) < 0.07 : plateau(o) < 0.2 && plateau(o) < plateau(oNone) * 0.7, name + ': far fewer collapsed pixels than without the fit (stretch under 7%, compress under 20%)', [name, plateau(o), plateau(oNone)]);
-      ok(distinct(o, 0, 26) >= 4 * distinct(oNone, 0, 26) && distinct(o, 0, 26) >= 4, name + ': the darkest tenth keeps several distinct colours (none: ' + distinct(oNone, 0, 26) + ')', [distinct(o, 0, 26), distinct(oNone, 0, 26)]);
-    }
-    ok(Lout(oStr, 0) < prof.effDark + 0.04 && Lout(oStr, 255) > prof.effLight - 0.04, 'stretch: the darkest and lightest ramp ends land at the ends of the paints\' range', [Lout(oStr, 0), Lout(oStr, 255), prof.effDark, prof.effLight]);
-    ok(oStr.tone.mode === 'stretch' && /Brightness fitted/.test(oStr.tone.text) && oNone.tone.text === '' && oNone.tone.identity, 'the result says what was done');
-    // containment in every mode
+    const oPlain = await gf.engine.filter(g, ramp, { curve: PLAIN }), oStr = await gf.engine.filter(g, ramp);
+    ok(plateau(oPlain) >= 0.25, 'without the fit about a third of the ramp collapses to one colour (the problem)', plateau(oPlain));
+    let nonDec = true; for (let i = 1; i < 256; i++) if (Lout(oStr, i) < Lout(oStr, i - 1) - 0.004) nonDec = false;
+    ok(nonDec, 'with the fit the output lightness never goes down along the ramp');
+    ok(plateau(oStr) < 0.07, 'far fewer collapsed pixels than without the fit (under 7%)', [plateau(oStr), plateau(oPlain)]);
+    ok(distinct(oStr, 0, 26) >= 4 * distinct(oPlain, 0, 26) && distinct(oStr, 0, 26) >= 4, 'the darkest tenth keeps several distinct colours (without the fit: ' + distinct(oPlain, 0, 26) + ')', [distinct(oStr, 0, 26), distinct(oPlain, 0, 26)]);
+    ok(Lout(oStr, 0) < prof.effDark + 0.04 && Lout(oStr, 255) > prof.effLight - 0.04, 'the darkest and lightest ramp ends land at the ends of the paints\' range', [Lout(oStr, 0), Lout(oStr, 255), prof.effDark, prof.effLight]);
+    ok(/Brightness fitted/.test(oStr.tone.text) && !oStr.tone.identity && oPlain.tone.text === '' && oPlain.tone.identity && oStr.tone.mode === undefined, 'the result says what was done');
+    // containment, with and without the fit
     const palette = new Set();
     for (let id = 0; id < t.size; id++) if (t.occ[id]) palette.add(t.repRgb[3 * id] * 65536 + t.repRgb[3 * id + 1] * 256 + t.repRgb[3 * id + 2]);
-    for (const mode of ['none', 'compress', 'stretch']) {
-      const px = randomPixels(15000, 202), o = await gf.engine.filter(g, px, { tone: mode });
+    for (const [name, oo] of [['plain', { curve: PLAIN }], ['fitted', {}]]) {
+      const px = randomPixels(15000, 202), o = await gf.engine.filter(g, px, oo);
       let all = true; for (let i = 0; i < 15000; i++) if (!palette.has(o.data[4 * i] * 65536 + o.data[4 * i + 1] * 256 + o.data[4 * i + 2])) all = false;
-      ok(all, mode + ': every output pixel is still a mixable colour');
+      ok(all, name + ': every output pixel is still a mixable colour');
     }
-    // an image that already fits: compress == none, byte for byte
-    const fits = image(60, 60, (x, y) => { const v = 130 + ((x * 7 + y * 3) % 70); return [v, v - 10, v - 20]; });
-    const fo = await gf.engine.filter(g, fits, { tone: 'compress' }), fn = await gf.engine.filter(g, fits, { tone: 'none' });
-    ok(fo.tone.identity && fo.data.join() === fn.data.join(), 'an image inside the reachable range comes out byte-identical with compress and none', fo.tone.params);
-    ok(/already fits/.test(fo.tone.text), 'and says so');
     // statistics: error is against the ORIGINAL pixel, also when the lightness was moved
-    const px = randomPixels(3000, 17), so = await gf.engine.filter(g, px, { tone: 'stretch', differDE: 0.05 });
-    const stats = T.analyze(px), curve = T.modes.get('stretch').fit(stats, g.profile, gf.config);
+    const px = randomPixels(3000, 17), so = await gf.engine.filter(g, px, { differDE: 0.05 });
+    const stats = T.analyze(px), curve = T.fit(stats, g.profile, gf.config);
     let sum = 0, mx = 0, df = 0;
     for (let i = 0; i < 3000; i++) {
       const lab = C.rgbToOklab([px.data[4 * i], px.data[4 * i + 1], px.data[4 * i + 2]]), adj = curve.map(lab, [0, 0, 0]);
@@ -468,19 +440,16 @@ function randomPixels(n, seed) {
     // transparent pixels do not influence the fit
     const opaque = randomPixels(4000, 9), mixed = { data: new Uint8ClampedArray(8000 * 4), width: 8000, height: 1 };
     mixed.data.set(opaque.data, 0); for (let i = 4000; i < 8000; i++) { mixed.data[4 * i] = 3; mixed.data[4 * i + 1] = 3; mixed.data[4 * i + 2] = 3; mixed.data[4 * i + 3] = 0; }
-    const m1 = await gf.engine.filter(g, opaque, { tone: 'stretch' }), m2 = await gf.engine.filter(g, mixed, { tone: 'stretch' });
+    const m1 = await gf.engine.filter(g, opaque, {}), m2 = await gf.engine.filter(g, mixed, {});
     ok(m1.tone.params.lo === m2.tone.params.lo && m1.tone.params.hi === m2.tone.params.hi && m1.data.join() === m2.data.slice(0, 16000).join(), 'transparent pixels are ignored by the fit and the output of the others is unchanged');
-    // a mode registered from outside works through the engine
-    T.modes.register({ name: 'test-dark', label: 'test', fit: () => T.identityCurve('test-dark', 'test') });
-    ok((await gf.engine.filter(g, ramp, { tone: 'test-dark' })).data.join() === oNone.data.join(), 'a registered mode can be used by name');
     // cost
     const rnd4 = randomPixels(4000000, 5), tN = Date.now();
-    await gf.engine.filter(g, rnd4, { tone: 'none' });
+    await gf.engine.filter(g, rnd4, { curve: PLAIN });
     const msN = Date.now() - tN, tS = Date.now();
-    await gf.engine.filter(g, rnd4, { tone: 'stretch' });
+    await gf.engine.filter(g, rnd4, {});
     const msS = Date.now() - tS;
-    ok(msS < msN * 1.4 + 400, '4M random pixels: stretch costs little more than none (' + msS + ' ms vs ' + msN + ' ms)', [msS, msN]);
-    console.log('  (tone: 4M pixels none ' + msN + ' ms, stretch ' + msS + ' ms, analyze 2000x2000 ' + ams + ' ms; light trio no black: darkest ' + prof.darkest.toFixed(3) + ', effective ' + prof.effDark.toFixed(3) + '..' + prof.effLight.toFixed(3) + ')');
+    ok(msS < msN * 1.4 + 400, '4M random pixels: the fit costs little more than the plain filter (' + msS + ' ms vs ' + msN + ' ms)', [msS, msN]);
+    console.log('  (tone: 4M pixels plain ' + msN + ' ms, fitted ' + msS + ' ms, analyze 2000x2000 ' + ams + ' ms; light trio no black: darkest ' + prof.darkest.toFixed(3) + ', effective ' + prof.effDark.toFixed(3) + '..' + prof.effLight.toFixed(3) + ')');
   }
 
   section('custom colours: spectrum from a hex, scatter calibrated in the browser (no Spectral.js, no Mixbox)');
@@ -569,19 +538,19 @@ function randomPixels(n, seed) {
     ok(!rp.paints[4].custom && rp.paints[4].name === 'Ivory Black' && rp.paints[4].scatter === PM.paletteColors.find((q) => q.role === 'black').scatter, 'a black with the preset\'s hex is the preset (its fitted scatter)');
     ok((await src.resolve(Object.assign({ black: false }, SB))).paints.length === 4 && (await src.resolve(Object.assign({ black: true }, SB))).paints[4].name === 'Ivory Black', 'false: four paints; true: the preset black');
     // a blacker black reaches darker colours
-    const gB0 = await gf.engine.build((await src.resolve(Object.assign({ black: true }, SB))).paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
-    const gB1 = await gf.engine.build(rb.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    const gB0 = await gf.engine.build((await src.resolve(Object.assign({ black: true }, SB))).paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000 });
+    const gB1 = await gf.engine.build(rb.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000 });
     ok(gB1.profile.darkest < gB0.profile.darkest - 0.03, 'with a true black the darkest mixable colour is darker than with the preset black (' + gB0.profile.darkest.toFixed(3) + ' -> ' + gB1.profile.darkest.toFixed(3) + ')', [gB0.profile.darkest, gB1.profile.darkest]);
-    const gC = await gf.engine.build(res.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    const gC = await gf.engine.build(res.paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000 });
     ok(gC.table.occupied > 1000, 'the engine builds a table with a custom paint');
     const palC = new Set();
     for (let id = 0; id < gC.table.size; id++) if (gC.table.occ[id]) palC.add(gC.table.repRgb[3 * id] * 65536 + gC.table.repRgb[3 * id + 1] * 256 + gC.table.repRgb[3 * id + 2]);
-    const rpx = randomPixels(8000, 91), ro = await gf.engine.filter(gC, rpx, { tone: 'none' });
+    const rpx = randomPixels(8000, 91), ro = await gf.engine.filter(gC, rpx, { curve: PLAIN });
     let allIn = true; for (let i = 0; i < 8000; i++) if (!palC.has(ro.data[4 * i] * 65536 + ro.data[4 * i + 1] * 256 + ro.data[4 * i + 2])) allIn = false;
     ok(allIn, 'filtering with a custom paint: every output pixel is a mixable colour');
-    const own = M.mixDisplay(gC.mixer, [0, 0, 1, 0, 0]).rgb.map((v) => Math.round(v)), po = await gf.engine.filter(gC, image(1, 1, () => own), { tone: 'none' });
+    const own = M.mixDisplay(gC.mixer, [0, 0, 1, 0, 0]).rgb.map((v) => Math.round(v)), po = await gf.engine.filter(gC, image(1, 1, () => own), { curve: PLAIN });
     ok(dist(C.rgbToOklab(own), C.rgbToOklab([po.data[0], po.data[1], po.data[2]])) < 0.035, 'the custom paint\'s own colour comes back nearly unchanged');
-    const again = await gf.engine.build((await src.resolve(selC)).paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000, tone: 'none' });
+    const again = await gf.engine.build((await src.resolve(selC)).paints, { voxel: 0.02, randomSamples: 30000, seed: 7, sliceMs: 1000 });
     ok(again.cached === true, 'the same custom colour again hits the table cache (same hex and scatter)');
   }
 

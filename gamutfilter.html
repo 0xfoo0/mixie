@@ -24,7 +24,10 @@
         <div class="ctl-row">
           <div id="blackRow" class="slots"></div>
           <div id="toneBox">
-            <select id="toneSel" aria-label="Brightness"></select>
+            <select id="toneSel" aria-label="Brightness">
+              <option value="stretch">Kubelka–Munk mixing LUT</option>
+              <option value="chromatic" title="A different mixing model: paints mix linearly in sRGB (the gamut is the convex hull of the paints, white and black); the chromatic differences between the picture's colours are kept as far as the paints allow">linear mixing &amp; chromatic match</option>
+            </select>
             <label class="strength disabled" id="strengthRow" title="How strongly the chromatic differences between the picture's colours are kept (0 = each pixel goes to the nearest mixture, 10 = strongest). Only used by the chromatic entry.">
               <span>Strength</span>
               <input type="range" id="strengthRange" min="0" max="100" step="1" value="53" aria-label="Chromatic matching strength" disabled>

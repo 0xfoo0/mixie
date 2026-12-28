@@ -22,6 +22,7 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 #pickBtn { background: #fbc98b; border-color: #e39a47; color: #4a2b05; }
 #pickBtn:hover:not(:disabled) { background: #f8b96d; }
 /* the brightness / matching menu with the chromatic entry's strength slider under it (the slider is dimmed and disabled unless that entry is chosen; its row is always there so nothing moves) */
+#toneSel { font-size: 13px; padding-left: 4px; padding-right: 2px; } /* the longest entry, "linear mixing & chromatic match", must fit the narrow column */
 #toneBox { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .strength { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #333; }
 .strength input[type=range] { flex: 1 1 auto; min-width: 0; }

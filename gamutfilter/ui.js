@@ -40,13 +40,10 @@
     const blackSlot = gf.inputs.blackMenu({ preset: blackPreset, on: cfg.defaultBlack });
     $('blackRow').appendChild(blackSlot.element);
     const toneSel = $('toneSel');
-    // one drop-down: the brightness modes (the plain closest-colour match with that brightness fit), then 'Chromatic matching' (value 'chromatic': a different mixing
-    // model with its own settings and no gamut table, PLAN.md F19). Values: a brightness mode name, or 'chromatic'.
-    gf.tone.modes.list().forEach((m) => { const op = document.createElement('option'); op.value = m.name; op.textContent = m.label; toneSel.appendChild(op); });
-    { const op = document.createElement('option'); op.value = 'chromatic'; op.textContent = 'Chromatic matching'; op.title = 'A different mixing model: paints mix linearly in sRGB (the gamut is the convex hull of the paints, white and black); the chromatic differences between the picture\'s colours are kept as far as the paints allow'; toneSel.appendChild(op); }
-    toneSel.value = cfg.toneMode;
+    // The drop-down is in the page: 'stretch' (the closest mixable colour of each pixel, after fitting the picture's brightness to the paints' range) and
+    // 'chromatic' (a different mixing model with its own settings and no gamut table, PLAN.md F19).
     // The Strength slider and the cluster / hue settings belong to the chromatic entry: strength 0-10 (the slider holds tenths, shown as a plain number). They are
-    // dimmed and disabled (the strength) or hidden (the other two) while a brightness entry is chosen.
+    // dimmed and disabled (the strength) or hidden (the other two) while the other entry is chosen.
     const strengthRange = $('strengthRange'), strengthVal = $('strengthVal'), strengthRow = $('strengthRow'), chromaOpts = $('chromaOpts');
     strengthRange.value = String(Math.round(cfg.chromaStrength * 10));
     function syncStrength() {
@@ -61,7 +58,7 @@
     clusterInput.value = String(cfg.chromaClusters); protectBox.checked = cfg.chromaProtect;
     function chosen() {
       const v = toneSel.value;
-      if (v !== 'chromatic') return { tone: v, match: 'clip' };
+      if (v !== 'chromatic') return { match: 'clip' };
       const k = Math.round(Number(clusterInput.value));
       return { match: 'chromatic', strength: Number(strengthRange.value) / 10, clusters: Math.max(1, Math.min(64, Number.isFinite(k) ? k : cfg.chromaClusters)), protect: protectBox.checked };
     }
@@ -140,7 +137,7 @@
         } else {
           gamut = await gf.engine.build(resolved.paints, { onProgress: (f) => show(f, 'Preparing the paints... ' + Math.round(f * 100) + '%') });
           show(0, 'Filtering...');
-          out = await gf.engine.filter(gamut, image, { tone: options.tone, onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
+          out = await gf.engine.filter(gamut, image, { onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
         }
 
         drawImage($('origCanvas'), image);
