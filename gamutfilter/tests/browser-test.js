@@ -86,7 +86,8 @@ const picture = (w, h) => (x, y) => {
     ok(slotBoxes.length === 3 && slotBoxes.every((b, i) => i === 0 || (Math.abs(b[0] - slotBoxes[0][0]) < 1 && b[1] >= slotBoxes[i - 1][2] - 1)), 'the three colour menus are stacked, one under the other', slotBoxes);
     ok((await ev(() => document.getElementById('applyBtn').textContent)) === 'Apply Gamut Filter', 'button label');
     // no captions above the brightness menu and the image picker; "Pick image" is a light orange button of the Apply button's size; the file name is small, under it
-    ok(!(await ev(() => !!document.querySelector('#controls label[for]'))) && (await ev(() => document.getElementById('toneSel').getAttribute('aria-label'))) === 'Brightness', 'no "Brightness" or "Image" caption (the menu keeps an accessible name)');
+    ok(!(await ev(() => !!document.querySelector('#controls label[for]'))), 'no "Image" caption above the image picker');
+    ok(!(await ev(() => !!document.getElementById('toneSel'))) && (await ev(() => document.getElementById('chromaBox').textContent.replace(/\s+/g, ' ').includes('linear mixing & chromatic match'))), 'there is no matching menu: the settings under the black row are captioned with the output they belong to');
     const pk0 = await ev(() => { const b = document.getElementById('pickBtn'), a = document.getElementById('applyBtn'), f = document.getElementById('file'), cs = getComputedStyle(b), rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect(), rf = f.getBoundingClientRect(); return { text: b.textContent, bg: cs.backgroundColor.match(/\d+/g).map(Number), apply: getComputedStyle(a).backgroundColor.match(/\d+/g).map(Number), w: [rb.width, ra.width], h: [rb.height, ra.height], fileHidden: rf.width <= 1 && rf.height <= 1, name: document.getElementById('fileName').textContent }; });
     ok(pk0.text === 'Pick image' && pk0.fileHidden, 'the image button says "Pick image"; the native file input is hidden', pk0);
     ok(Math.abs(pk0.w[0] - pk0.w[1]) < 1 && Math.abs(pk0.h[0] - pk0.h[1]) < 1, 'and is exactly the size of the Apply button', pk0);
@@ -100,7 +101,7 @@ const picture = (w, h) => (x, y) => {
     ok(w0.w > 300 && w0.drawn > 50000 && w0.pts.join() === 'Cadmium Red Pale Hue,Hansa Yellow,Ultramarine', 'it is drawn for the default colours before any click', w0);
     const wb = await box('#wheelFig'), ib = await box('#colors'), pkb = await box('#pickerCol'), cb = await box('#controls');
     ok(ib.left + ib.width <= pkb.left + 1 && pkb.left + pkb.width <= wb.left + 1 && Math.abs(wb.top - ib.top) < 40 && Math.abs(pkb.top - ib.top) < 40, 'three columns, level: the paints, the colour picker, the colour wheel (in that order, left to right)', [ib, pkb, wb]);
-    ok(cb.top >= ib.top + ib.height - 1 && cb.top - (ib.top + ib.height) < 40 && Math.abs(cb.left - ib.left) < 1 && cb.left + cb.width >= pkb.left + pkb.width - 1, 'and the controls (black paint, brightness, image, button) follow the paints closely: under them, less than 40 px apart, as wide as the paints and the picker together', [cb, ib, pkb, wb]);
+    ok(cb.top >= ib.top + ib.height - 1 && cb.top - (ib.top + ib.height) < 40 && Math.abs(cb.left - ib.left) < 1 && cb.left + cb.width >= pkb.left + pkb.width - 1, 'and the controls (black paint, chromatic match settings, image, button) follow the paints closely: under them, less than 40 px apart, as wide as the paints and the picker together', [cb, ib, pkb, wb]);
     ok(await ev(() => getComputedStyle(document.getElementById('wheelFig')).borderLeftWidth === '1px'), 'a thin vertical line separates the picker from the wheel');
     ok(!(await visible('#progress')) && !(await visible('#message')), 'no progress or message at the start');
   }
@@ -144,45 +145,57 @@ const picture = (w, h) => (x, y) => {
   ok((await ev(() => window.__prog)).includes('shown') && !(await visible('#progress')), 'a progress bar was shown and is gone again');
   {
     const ids = await ev(() => Array.from(document.querySelectorAll('main figure')).map((f) => f.id));
-    ok(ids.join() === 'wheelFig,origFig,outFig', 'three figures in document order: colour wheel, original, output', ids);
-    const [bw, bo, bu, bi] = await Promise.all(['#wheelFig', '#origFig', '#outFig', '#controls'].map(box));
-    ok(Math.max(bw.bottom, bi.bottom) <= bo.top + 1 && Math.max(bw.bottom, bi.bottom) <= bu.top + 1, 'original and output are below the wheel and the controls');
-    ok(Math.abs(bo.top - bu.top) < 2 && bo.left + bo.width <= bu.left + 1, 'original (left) and output (right) are side by side', [bo, bu]);
+    ok(ids.join() === 'wheelFig,origFig,lutFig,chromaFig', 'four figures in document order: colour wheel, original, the two outputs', ids);
+    const [bw, bo, bl, bc, bi] = await Promise.all(['#wheelFig', '#origFig', '#lutFig', '#chromaFig', '#controls'].map(box));
+    ok(Math.max(bw.bottom, bi.bottom) <= bo.top + 1 && Math.max(bw.bottom, bi.bottom) <= bl.top + 1 && Math.max(bw.bottom, bi.bottom) <= bc.top + 1, 'the three result columns are below the wheel and the controls');
+    ok(Math.abs(bo.top - bl.top) < 2 && Math.abs(bl.top - bc.top) < 2 && bo.left + bo.width <= bl.left + 1 && bl.left + bl.width <= bc.left + 1, 'three columns side by side: original, Kubelka–Munk mixing LUT, linear mixing & chromatic match', [bo, bl, bc]);
     const heads = await ev(() => Array.from(document.querySelectorAll('main h2')).map((h) => h.textContent));
-    ok(heads.join() === 'Original,Output', 'headings: the wheel has none', heads);
-    const sz = await ev(() => ['origCanvas', 'outCanvas'].map((i) => [document.getElementById(i).width, document.getElementById(i).height]));
-    ok(sz[0].join() === '300,200' && sz[1].join() === '300,200', 'a small image is not resized: both panels 300 x 200', sz);
-    ok(/300 x 200 pixels/.test(await ev(() => document.getElementById('origInfo').textContent)) && !/reduced/.test(await ev(() => document.getElementById('origInfo').textContent)), 'caption says the size, no "reduced"');
-    // original panel = the decoded file; output panel = the filter's output
+    ok(heads.join('|') === 'Original|Kubelka–Munk mixing LUT|linear mixing & chromatic match', 'headings name the methods (the wheel has none)', heads);
+    const sz = await ev(() => ['origCanvas', 'lutCanvas', 'chromaCanvas'].map((i) => [document.getElementById(i).width, document.getElementById(i).height]));
+    ok(sz.every((z) => z.join() === '300,200'), 'a small image is not resized: all three panels 300 x 200', sz);
+    ok(/300 x 200 pixels/.test(await ev(() => document.getElementById('origInfo').textContent)) && !/reduced/.test(await ev(() => document.getElementById('origInfo').textContent)), 'the original\'s caption says the size, no "reduced"');
+    // the text under the outputs is gone: no stats line, only each output's download link
+    ok(await ev(() => !document.getElementById('stats') && ['lutFig', 'chromaFig'].every((f) => document.querySelector('#' + f + ' figcaption').textContent.trim() === 'Download PNG')), 'there is no text under the outputs but the "Download PNG" links');
+    // original panel = the decoded file; output panels = the two filters' outputs
     const same = await ev(() => {
-      const st = PM.gf.ui.state, o = document.getElementById('origCanvas').getContext('2d').getImageData(0, 0, 300, 200).data, f = document.getElementById('outCanvas').getContext('2d').getImageData(0, 0, 300, 200).data;
-      let a = true, b = true;
-      for (let i = 0; i < o.length; i++) { if (o[i] !== st.image.data[i]) a = false; if (f[i] !== st.output.data[i]) b = false; }
-      return [a, b];
+      const st = PM.gf.ui.state, px = (id) => document.getElementById(id).getContext('2d').getImageData(0, 0, 300, 200).data, o = px('origCanvas'), f = px('lutCanvas'), c = px('chromaCanvas');
+      let a = true, b = true, d = true;
+      for (let i = 0; i < o.length; i++) { if (o[i] !== st.image.data[i]) a = false; if (f[i] !== st.outputs.lut.data[i]) b = false; if (c[i] !== st.outputs.chroma.data[i]) d = false; }
+      return [a, b, d];
     });
-    ok(same[0] && same[1], 'the canvases hold exactly the downsampled input and the filter output');
+    ok(same[0] && same[1] && same[2], 'the canvases hold exactly the downsampled input and the two filters\' outputs');
     const px = await ev(() => { const d = PM.gf.ui.state.image.data; return [d[0], d[1], d[2]]; });
     const expected = picture(300, 200)(0, 0);
     ok(px.join() === expected.join(), 'the original panel shows the file\'s pixels (first pixel)', [px, expected]);
-    // containment in the page: every output colour is one of the table's colours
+    // containment in the page: every table output colour is one of the table's colours; every chromatic output colour lies in the hull of the paints
     const contained = await ev(() => {
       const st = PM.gf.ui.state, t = st.gamut.table, set = new Set();
       for (let id = 0; id < t.size; id++) if (t.occ[id]) set.add(t.repRgb[3 * id] * 65536 + t.repRgb[3 * id + 1] * 256 + t.repRgb[3 * id + 2]);
-      const d = st.output.data; let bad = 0, distinct = new Set();
+      const d = st.outputs.lut.data; let bad = 0, distinct = new Set();
       for (let i = 0; i < d.length; i += 4) { const k = d[i] * 65536 + d[i + 1] * 256 + d[i + 2]; distinct.add(k); if (!set.has(k)) bad++; }
       return { bad, distinct: distinct.size, n: st.gamut.mixer.n, occupied: t.occupied };
     });
-    ok(contained.bad === 0 && contained.distinct > 20 && contained.n === 5, 'every output colour is in the gamut table (5 paints)', contained);
-    const stats = await ev(() => document.getElementById('stats').textContent);
-    ok(/Average error [0-9.]+, largest [0-9.]+/.test(stats) && /% of the pixels/.test(stats), 'stats line', stats);
-    // download
-    const dl = await ev(async () => {
-      const a = document.getElementById('download');
-      for (let i = 0; i < 50 && !a.href; i++) await new Promise((r) => setTimeout(r, 50));
-      const blob = await (await fetch(a.href)).blob(), bmp = await createImageBitmap(blob), head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
-      return { href: a.href.slice(0, 5), type: blob.type, w: bmp.width, h: bmp.height, sig: Array.from(head).join(), name: a.getAttribute('download') };
+    ok(contained.bad === 0 && contained.distinct > 20 && contained.n === 5, 'every Kubelka–Munk output colour is in the gamut table (5 paints)', contained);
+    const hullWorst = await ev(() => {
+      const st = PM.gf.ui.state, h = PM.gf.sources.get('presets').hexes(PM.gf.ui.selection()), O = (c) => PM.gf.chroma.toOpponent(c[0], c[1], c[2]), rgb = (x) => PM.color.hexToRgb(x);
+      const pj = PM.gf.chroma.projector(h.primaries.concat([h.white], h.black ? [h.black] : []).map((x) => O(rgb(x)))), d = st.outputs.chroma.data; let worst = 0;
+      for (let i = 0; i < d.length; i += 4) { const p = pj(...O([d[i], d[i + 1], d[i + 2]])), back = [p[0] + 1.375 * p[1] + 0.5 * p[2], p[0] - 0.625 * p[1] + 0.5 * p[2], p[0] - 0.125 * p[1] - 1.5 * p[2]]; worst = Math.max(worst, Math.abs(back[0] - d[i]), Math.abs(back[1] - d[i + 1]), Math.abs(back[2] - d[i + 2])); }
+      return worst;
     });
-    ok(dl.href === 'blob:' && dl.type === 'image/png' && dl.w === 300 && dl.h === 200 && dl.sig === '137,80,78,71,13,10,26,10' && dl.name === 'gamut-filtered.png', 'Download PNG holds a PNG of the output size', dl);
+    ok(hullWorst <= 1.5, 'every chromatic-match output colour is within 1.5 levels of the hull of the paints, white and black (worst ' + hullWorst.toFixed(2) + ')', hullWorst);
+    ok(await ev(() => { const st = PM.gf.ui.state; return st.outputs.lut.stats.pixels === 60000 && st.outputs.chroma.stats.pixels === 60000 && st.options.strength === 5.3 && st.options.clusters === 4 && st.options.hueCap === 45 && !('match' in st.options); }), 'both outputs carry their statistics (kept in the state, not shown); the applied settings are recorded');
+    // download: both links
+    const dls = await ev(async () => {
+      const out = [];
+      for (const id of ['downloadLut', 'downloadChroma']) {
+        const a = document.getElementById(id);
+        for (let i = 0; i < 50 && !a.href; i++) await new Promise((r) => setTimeout(r, 50));
+        const blob = await (await fetch(a.href)).blob(), bmp = await createImageBitmap(blob), head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+        out.push({ href: a.href.slice(0, 5), type: blob.type, w: bmp.width, h: bmp.height, sig: Array.from(head).join(), name: a.getAttribute('download') });
+      }
+      return out;
+    });
+    ok(dls.every((d) => d.href === 'blob:' && d.type === 'image/png' && d.w === 300 && d.h === 200 && d.sig === '137,80,78,71,13,10,26,10') && dls[0].name === 'gamut-filtered-lut.png' && dls[1].name === 'gamut-filtered-chromatic.png', 'each Download PNG holds a PNG of the output size, with its own file name', dls);
     await page.screenshot({ path: SHOTS + '/small.png', fullPage: true });
   }
 
@@ -243,13 +256,13 @@ const picture = (w, h) => (x, y) => {
 
   section('results describe the applied selection; cache');
   {
-    const snap = () => ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), stats: document.getElementById('stats').textContent, out: document.getElementById('outCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
+    const snap = () => ev(() => ({ wheel: document.getElementById('wheelCanvas').toDataURL(), lut: document.getElementById('lutCanvas').toDataURL(), chroma: document.getElementById('chromaCanvas').toDataURL(), applied: JSON.stringify(PM.gf.ui.state.applied) }));
     await ev(() => { window.__draws = 0; const d = PM.gf.wheel.draw; PM.gf.wheel.draw = function () { window.__draws++; return d.apply(this, arguments); }; });
     const before = await snap();
     await ev(() => { const s = document.querySelectorAll('#slots select'); s[2].value = 'Cerulean Blue Hue'; s[2].dispatchEvent(new Event('change')); { const b = document.getElementById('blackSel'); b.value = 'none'; b.dispatchEvent(new Event('change')); } });
     const after = await snap();
     ok(before.wheel !== after.wheel && (await ev(() => window.__draws)) === 1, 'a menu change redraws the wheel at once (one redraw), without Apply');
-    ok(before.stats === after.stats && before.out === after.out && before.applied === after.applied && (await visible('#results')), 'while the images and stats keep describing the applied selection');
+    ok(before.lut === after.lut && before.chroma === after.chroma && before.applied === after.applied && (await visible('#results')), 'while both output images keep describing the applied selection');
     const live = await ev(() => { const st = PM.gf.ui.state, L = st.wheel.canvasInfo, ctx = document.getElementById('wheelCanvas').getContext('2d'), p = L.positions[2], d = ctx.getImageData(Math.round(p[0] * L.dpr), Math.round(p[1] * L.dpr), 1, 1).data; return { names: st.wheel.points.map((q) => q.name), dot: [d[0], d[1], d[2]] }; });
     ok(live.names[2] === 'Cerulean Blue Hue' && live.dot.join() === '0,171,231', 'the third dot is now the cerulean, in its own colour', live);
     const swap = await ev(() => PM.gf.ui.state.wheel.others.map((q) => q.name));
@@ -281,171 +294,81 @@ const picture = (w, h) => (x, y) => {
     ok(ms < 40, 'a redraw takes a few milliseconds (average ' + ms.toFixed(1) + ' ms over 30 menu changes)', ms);
   }
 
-  section('brightness menu');
+  section('the brightness fit (Kubelka–Munk output) and the two outputs of one Apply');
   {
-    const opts = await ev(() => Array.from(document.querySelectorAll('#toneSel option')).map((o) => [o.value, o.textContent]));
-    ok(opts.map((o) => o[0]).join() === 'stretch,chromatic' && opts.map((o) => o[1]).join('|') === "Kubelka–Munk mixing LUT|linear mixing & chromatic match", 'the menu offers the Kubelka–Munk table entry and the linear-mixing chromatic entry, one choice', opts);
-    ok(await ev(() => document.getElementById('toneSel').value === 'stretch' && document.getElementById('toneSel').tagName === 'SELECT'), 'a drop-down, defaulting to the Kubelka–Munk entry');
-    const [sel, col, lab] = await Promise.all(['#toneSel', '#controls', '#blackRow'].map(box));
-    ok(sel.left + sel.width <= col.left + col.width + 1 && sel.left >= lab.left + lab.width - 1 && sel.top < lab.bottom && sel.bottom > lab.top && sel.bottom <= (await box('#pickBtn')).top, 'it sits right of the black paint row (level with it), above the image row', [sel, lab, col]);
-    ok(await ev(() => { const o = PM.gf.ui.state.options; return o.match === 'clip' && !('tone' in o); }), 'the applied options record the plain match (there is no brightness-mode option any more)');
-    ok(/Brightness/.test(await ev(() => document.getElementById('stats').textContent)), 'the stats line says what the brightness fit did');
     // a grey ramp through a light trio without black: the shadows collapse unless the fit is on
     const ramp = writePng(path.join(TMP, 'ramp.png'), 256, 8, (x) => [x, x, x]);
     await upload(ramp);
     await ev(() => { const s = document.querySelectorAll('#slots select'); ['Alizarin Crimson Hue', 'Lemon Yellow Hue', 'Cerulean Blue Hue'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'none'; b.dispatchEvent(new Event('change')); });
+    await ev(() => { window.__status = []; const el = document.getElementById('status'); new MutationObserver(() => window.__status.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); });
     await click(); await waitDone();
     const r = await ev(async () => {
       const st = PM.gf.ui.state;
       const stat = (d) => { const m = {}; let best = 0; for (let i = 0; i < 256; i++) { const k = Array.from(d.slice(4 * i, 4 * i + 3)).join(); m[k] = (m[k] || 0) + 1; best = Math.max(best, m[k]); } return { plateau: best / 256, dark: new Set(Array.from({ length: 26 }, (_, i) => Array.from(d.slice(4 * i, 4 * i + 3)).join())).size }; };
       const plain = await PM.gf.engine.filter(st.gamut, st.image, { curve: PM.gf.tone.identityCurve() });
-      return { fit: stat(st.output.data), plain: stat(plain.data), text: document.getElementById('stats').textContent, fitData: Array.from(st.output.data), plainData: Array.from(plain.data), identity: st.output.tone.identity };
+      return { fit: stat(st.outputs.lut.data), plain: stat(plain.data), fitData: Array.from(st.outputs.lut.data), plainData: Array.from(plain.data), identity: st.outputs.lut.tone.identity, text: st.outputs.lut.tone.text, status: window.__status };
     });
     ok(r.plain.plateau > 0.25 && r.fit.plateau < 0.07, 'a third of the ramp collapses to one colour without the fit, far less with it', [r.plain.plateau, r.fit.plateau]);
     ok(r.plain.dark <= 2 && r.fit.dark >= 4, 'the darkest tenth of the ramp keeps several colours with the fit', [r.plain.dark, r.fit.dark]);
-    ok(r.fitData.join() !== r.plainData.join() && !r.identity && /Brightness fitted/.test(r.text), 'the page output is the fitted one (it differs from the plain nearest-colour filter) and says so', r.text);
-    ok(/differ visibly from the original/.test(r.text) && !/cannot mix/.test(r.text), 'the stats are worded against the original, no claim about mixability', r.text);
+    ok(r.fitData.join() !== r.plainData.join() && !r.identity && /Brightness fitted/.test(r.text), 'the Kubelka–Munk output of the page is the fitted one (it differs from the plain nearest-colour filter) and its tone note says so', r.text);
+    ok(r.status.some((t) => /Kubelka–Munk mixing LUT/.test(t)) && r.status.some((t) => /Linear mixing & chromatic match/.test(t)) && r.status.some((t) => /Preparing the paints/.test(t)), 'one click on Apply works through both methods (the status line names each)', r.status.filter((t, i, a) => a.indexOf(t) === i).slice(0, 8));
+    ok(await ev(() => { const st = PM.gf.ui.state; return !!st.outputs.lut && !!st.outputs.chroma && st.outputs.lut.width === 256 && st.outputs.chroma.width === 256 && document.getElementById('lutCanvas').width === 256 && document.getElementById('chromaCanvas').width === 256; }), 'both outputs exist after the one click, drawn at the input size');
     await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'include'; b.dispatchEvent(new Event('change')); });
     ok(errors.length === 0, 'no errors', errors);
   }
 
-  section('chromatic matching (in the same menu): linear mixing, no gamut table');
+  section('settings of the linear mixing & chromatic match output');
   {
-    const pick = (v) => ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); return t.value; }, v);
     const setStrength = (x) => ev((v) => { const e = document.getElementById('strengthRange'); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); return document.getElementById('strengthVal').textContent; }, x);
-    const sl = () => ev(() => { const r = document.getElementById('strengthRange'), o = document.getElementById('chromaOpts'), row = document.getElementById('strengthRow'); return { value: r.value, step: r.step, min: r.min, max: r.max, label: document.getElementById('strengthVal').textContent, disabled: r.disabled, dim: row.classList.contains('disabled'), opacity: Number(getComputedStyle(row).opacity), optsHidden: o.hidden, optsShown: o.getClientRects().length > 0, clusters: document.getElementById('clusterCount').value, fitBox: !!document.getElementById('fitBrightness'), title: row.title }; });
-    const colW = (await box('#controls')).width, selBox0 = await box('#toneSel');
-    const s0 = await sl();
-    ok(s0.disabled && s0.dim && s0.opacity < 0.6 && s0.optsHidden && !s0.optsShown && s0.value === '53' && s0.label === '5.3', 'while the full-range entry is chosen the strength slider (0-10, 5.3) is dimmed and disabled and the other settings are hidden', s0);
-    ok(!s0.fitBox, 'there is no "fit brightness" option');
-    const selBoxBefore = await box('#toneSel'), rowBefore = await box('#strengthRow'), pickBefore = await box('#pickBtn');
-    ok(rowBefore.top >= selBoxBefore.bottom - 1 && rowBefore.left >= selBoxBefore.left - 1 && rowBefore.left + rowBefore.width <= selBoxBefore.left + selBoxBefore.width + 1 && rowBefore.bottom <= pickBefore.top + 1, 'the slider sits under the menu, inside its width, above the image row', [selBoxBefore, rowBefore]);
-    await pick('chromatic');
-    const s1 = await sl();
-    ok(!s1.disabled && !s1.dim && s1.value === '53' && s1.label === '5.3' && s1.step === '1' && s1.min === '0' && s1.max === '100' && !s1.optsHidden && s1.optsShown && s1.clusters === '4', 'choosing it: the slider reads 0-10 (5.3), and the settings appear: 4 clusters and the hue cap', s1);
-    ok(/chromatic differences/.test(s1.title), 'the slider\'s tooltip describes this entry', s1.title);
-    ok((await setStrength(30)) === '3.0' && (await setStrength(53)) === '5.3', 'moving the slider shows tenths');
-    // apply: weak blue sky, yellow and red discs, default presets
-    await upload(path.join(TMP, 'sky-discs.png'));
-    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'include'; b.dispatchEvent(new Event('change')); });
-    await click(); await waitDone();
-    const r = await ev(() => {
-      const st = PM.gf.ui.state, d = st.output.data, C = PM.color;
-      const rgb = (c) => C.hexToRgb(c.hex);
-      return PM.gf.sources.get('presets').resolve(PM.gf.ui.selection()).then((res) => {
-        const pts = res.primaries.concat([res.white], res.black ? [res.black] : []).map((c) => PM.gf.chroma.toOpponent(...rgb(c))), proj = PM.gf.chroma.projector(pts);
-        let worst = 0;
-        for (let i = 0; i < d.length; i += 4) { const p = proj(...PM.gf.chroma.toOpponent(d[i], d[i + 1], d[i + 2])), back = [p[0] + 1.375 * p[1] + 0.5 * p[2], p[0] - 0.625 * p[1] + 0.5 * p[2], p[0] - 0.125 * p[1] - 1.5 * p[2]]; worst = Math.max(worst, Math.abs(back[0] - d[i]), Math.abs(back[1] - d[i + 1]), Math.abs(back[2] - d[i + 2])); }
-        return { options: st.options, gamut: st.gamut, mode: st.output.match.mode, clusters: st.output.match.params.clusters, text: document.getElementById('stats').textContent, worst, data: Array.from(d), w: st.output.width };
-      });
-    });
-    ok(r.options.match === 'chromatic' && r.options.strength === 5.3 && r.options.clusters === 4 && r.options.hueCap === 45 && r.mode === 'chromatic' && r.gamut === null, 'the applied options record the settings; no gamut table was built', r.options);
-    ok(/Chromatic matching: \d colour clusters at strength 5.3/.test(r.text) && r.clusters <= 4 && !/Brightness/.test(r.text), 'the stats line says what was done (the test picture has only three distinct colours, so three clusters are used)', r.text);
-    ok(r.worst <= 1.5, 'every output colour is within 1.5 levels of the hull of the paints, white and black (worst ' + r.worst.toFixed(2) + ')', r.worst);
-    ok(r.w === 200 && (await visible('#outCanvas')), 'the result is shown');
-    const [colW1, selBox1] = [(await box('#controls')).width, await box('#toneSel')];
-    ok(Math.abs(colW1 - colW) < 1 && Math.abs(selBox1.width - selBox0.width) < 1 && Math.abs(selBox1.left - selBox0.left) < 1, 'the extra settings do not change the width of the controls or the menu', [colW, colW1]);
-    // strength 0: each pixel to the nearest mixture only
-    await setStrength(0); await click(); await waitDone();
-    const z = await ev(() => ({ identity: PM.gf.ui.state.output.match.identity, text: document.getElementById('stats').textContent, strength: PM.gf.ui.state.options.strength, data: Array.from(PM.gf.ui.state.output.data) }));
-    ok(z.strength === 0 && z.identity && /strength 0/.test(z.text) && z.data.join() !== r.data.join(), 'strength 0 is the plain nearest mixture and differs from 5.3', z.text);
-    // the other settings are passed on
-    await setStrength(30);
-    await ev(() => { const c = document.getElementById('clusterCount'); c.value = '8'; c.dispatchEvent(new Event('input', { bubbles: true })); });
-    await click(); await waitDone();
-    const y = await ev(() => ({ o: PM.gf.ui.state.options, text: document.getElementById('stats').textContent }));
-    ok(y.o.strength === 3 && y.o.clusters === 8 && /colour clusters at strength 3/.test(y.text) && /capped at 45 degrees/.test(y.text), 'cluster count, hue cap and strength are passed on and named', y);
-    await ev(() => { document.getElementById('clusterCount').value = '999'; });
-    await click(); await waitDone();
-    ok((await ev(() => PM.gf.ui.state.options.clusters)) === 64, 'a cluster count of 999 becomes 64');
-    // back to the full-range entry: slider disabled, settings hidden, the plain match runs again
-    await pick('stretch');
-    const s3 = await sl();
-    ok(s3.disabled && s3.optsHidden, 'the full-range entry disables the slider and hides the extra settings');
-    await click(); await waitDone();
-    ok(await ev(() => PM.gf.ui.state.options.match === 'clip' && PM.gf.ui.state.gamut !== null && !PM.gf.ui.state.output.match && !/Chromatic/.test(document.getElementById('stats').textContent)), 'it runs the plain closest-colour match again (a gamut table, no chromatic sentence)');
-    await ev(() => { document.getElementById('clusterCount').value = '4'; const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); });
-    ok(errors.length === 0, 'no errors', errors);
-  }
-
-  section('chromatic mode: the hue-cap setting, and live updates');
-  {
-    const pick = (v) => ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); return t.value; }, v);
-    const set = (id, v, evName) => ev((i, x, e) => { const el = document.getElementById(i); if (el.type === 'checkbox') el.checked = !!x; else el.value = String(x); el.dispatchEvent(new Event(e || 'input', { bubbles: true })); }, id, v, evName);
-    const slot = (i, name) => ev((k, n) => { const e = document.querySelectorAll('#slots select')[k]; e.value = n; e.dispatchEvent(new Event('change')); }, i, name);
-    const settle = () => page.waitForFunction(() => !PM.gf.ui.state.busy && !PM.gf.ui.state.livePending, { timeout: 30000 });
-    const snap = () => ev(() => { const st = PM.gf.ui.state; return { data: Array.from(st.output.data).join(), options: st.options, applied: st.applied, mode: st.output.match && st.output.match.mode, text: document.getElementById('stats').textContent, msg: document.getElementById('message').hidden ? '' : document.getElementById('message').textContent }; });
-    // a picture with many colours (a saturated hue / saturation sweep) and a dark strip, so that every setting has something to act on
-    const rich = writePng(path.join(TMP, 'rich.png'), 120, 80, (x, y) => (y >= 70 ? [10 + x / 2, 12 + x / 3, 14 + x / 4] : picture(120, 70)(x, y)));
-    await upload(rich);
-    await ev(() => { document.getElementById('clusterCount').value = '4'; });
-    await click(); await waitDone(); // a first Apply, in the table entry (the section starts there)
-    // the two new settings
+    const setNum = (id, v) => ev((i, x) => { const el = document.getElementById(i); el.value = String(x); el.dispatchEvent(new Event('input', { bubbles: true })); }, id, v);
     const vis = (id) => ev((i) => document.getElementById(i).getClientRects().length > 0, id);
-    ok(!(await vis('hueCap')) && !(await vis('clusterCount')), 'the cluster and hue-cap settings are hidden while the other entry is chosen');
-    await pick('chromatic');
-    ok((await vis('clusterCount')) && (await vis('hueCap')) && (await ev(() => document.getElementById('clusterCount').value + '/' + document.getElementById('hueCap').value)) === '4/45', 'chromatic entry: they appear, 4 clusters and a hue cap of 45 degrees');
-    ok(await ev(() => { const c = document.getElementById('clusterCount').getBoundingClientRect(), h = document.getElementById('hueCap').getBoundingClientRect(); return Math.abs((c.top + c.bottom) / 2 - (h.top + h.bottom) / 2) < 4 && h.left > c.right; }), 'the hue cap sits to the right of the cluster count, on the same line');
-    ok(await ev(() => !document.getElementById('protectHues') && !document.getElementById('lightnessWeight')), 'there are no "protect hues" or lightness settings any more');
-    await settle(); // choosing the entry with a picture already applied computes it at once
-    // the earlier section ended with a plain (table) Apply: a picture is applied, so choosing chromatic computed it without a click
-    let a = await snap();
-    ok(a.mode === 'chromatic' && a.options.match === 'chromatic' && a.options.hueCap === 45 && /capped at 45 degrees/.test(a.text), 'switching to the chromatic entry computed and drew it with no click on Apply; the settings are recorded and named', a.options);
-    // changes of colour, black and settings are computed and drawn at once
-    const hist = [a.data];
-    const changed = async (what, fn) => { await fn(); await settle(); const b = await snap(); ok(b.data !== hist[hist.length - 1] && b.mode === 'chromatic', what + ': the output is recomputed and redrawn without Apply'); hist.push(b.data); return b; };
-    let b = await changed('a primary is changed in its menu', () => slot(0, 'Cerulean Blue Hue'));
-    ok(b.applied.primaries[0] === 'Cerulean Blue Hue', 'and the applied selection records it', b.applied.primaries);
-    b = await changed('the black paint is switched off', () => ev(() => { const x = document.getElementById('blackSel'); x.value = 'none'; x.dispatchEvent(new Event('change')); }));
-    ok(b.applied.black === false, 'and the selection says no black');
-    b = await changed('the strength slider moves', () => set('strengthRange', 20));
-    ok(b.options.strength === 2, 'strength recorded (2.0)', b.options);
-    b = await changed('the cluster count changes', () => set('clusterCount', 9));
-    ok(b.options.clusters === 9, 'clusters recorded');
-    b = await changed('the hue cap changes', () => set('hueCap', 20));
-    ok(b.options.hueCap === 20 && /capped at 20 degrees/.test(b.text), 'hue cap recorded and named');
-    // typing a number into an R G B field of a primary works the same way
-    b = await changed('an R G B field is typed into', () => ev(() => { const e = document.querySelectorAll('#slots .slot')[1].querySelector('.rgb-r'); e.focus(); e.select(); }).then(() => page.keyboard.type('90')).then(() => page.keyboard.press('Tab')));
-    ok(/^\(\d+, \d+, \d+\)$/.test(await ev(() => document.querySelectorAll('#slots .slot select')[1].selectedIndex === -1 ? document.querySelectorAll('#slots .slot .custom-text')[1].textContent : '')), 'the colour became a custom one');
-    // results stay on screen, Apply stays usable, the download link follows
-    ok(await ev(() => !document.getElementById('results').hidden && !document.getElementById('applyBtn').disabled && document.getElementById('progress').hidden), 'the results stay visible, Apply stays enabled, no progress bar for a live update');
-    await page.waitForFunction(() => document.getElementById('download').hasAttribute('href'), { timeout: 5000 });
-    ok(await ev(() => document.getElementById('download').hasAttribute('href')), 'the PNG link is refreshed after a pause');
-    // changes that arrive together are coalesced: five changes in one tick compute once or twice, and the last one wins
-    await ev(() => { window.__calls = 0; const f = (window.__origFilterChroma = PM.gf.engine.filterChroma); PM.gf.engine.filterChroma = function () { window.__calls++; return f.apply(this, arguments); }; });
-    await ev(() => { for (const v of [11, 12, 13, 14, 15]) { const e = document.getElementById('clusterCount'); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); } });
-    await settle();
-    const co = await ev(() => ({ calls: window.__calls, clusters: PM.gf.ui.state.options.clusters }));
-    ok(co.calls <= 2 && co.clusters === 15, 'five quick changes: ' + co.calls + ' computation(s), and the last value (15) is what is shown', co);
-    // an invalid selection is reported and the previous picture stays; fixing it clears the message
-    const before = await snap();
-    await slot(1, await ev(() => document.querySelectorAll('#slots select')[0].value)); // the same colour twice
-    await settle();
-    const dup = await snap();
-    ok(/different colours|chosen twice/i.test(dup.msg) && dup.data === before.data, 'a colour chosen twice: the message is shown, the previous output stays', dup.msg);
-    await slot(1, 'Alizarin Crimson Hue'); await settle();
-    const fixed = await snap();
-    ok(fixed.msg === '' && fixed.data !== before.data && fixed.mode === 'chromatic', 'choosing a different colour clears the message and updates the picture', fixed.msg);
-    await ev(() => { PM.gf.engine.filterChroma = window.__origFilterChroma; }); // take the call counter off again
-    // the table entry is NOT live: its gamut table takes seconds, so it waits for Apply
-    await pick('stretch'); await settle();
-    const kBefore = await snap();
-    await slot(2, 'Ultramarine'); await new Promise((r) => setTimeout(r, 400));
-    const kAfter = await snap();
-    ok(kAfter.data === kBefore.data && !(await ev(() => PM.gf.ui.state.livePending)), 'the table entry does not recompute by itself when a colour changes');
-    // a fresh page: nothing is computed before the first Apply, and Apply without a picture still says so
+    ok(!(await ev(() => !!document.getElementById('protectHues') || !!document.getElementById('lightnessWeight') || !!document.getElementById('fitBrightness'))), 'there are no protect-hues, lightness or brightness-fit settings');
+    const defaults = await ev(() => { const r = document.getElementById('strengthRange'); return { value: r.value, min: r.min, max: r.max, step: r.step, label: document.getElementById('strengthVal').textContent, disabled: r.disabled, clusters: document.getElementById('clusterCount').value, cap: document.getElementById('hueCap').value }; });
+    ok(!defaults.disabled && defaults.value === '53' && defaults.label === '5.3' && defaults.min === '0' && defaults.max === '100' && defaults.step === '1' && defaults.clusters === '4' && defaults.cap === '45', 'the settings are always there and enabled: strength reads 0-10 (5.3), 4 clusters, a hue cap of 45 degrees', defaults);
+    ok((await vis('strengthRange')) && (await vis('clusterCount')) && (await vis('hueCap')), 'all three are visible without choosing anything');
+    ok((await setStrength(30)) === '3.0' && (await setStrength(53)) === '5.3', 'moving the slider shows tenths');
+    const lay = await ev(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(), c = r('clusterCount'), h = r('hueCap'), box = r('chromaBox'), black = r('blackRow'), col = r('controls'), title = r('chromaBox').top; return { sameLine: Math.abs((c.top + c.bottom) / 2 - (h.top + h.bottom) / 2) < 4, capRight: h.left > c.right, boxRight: box.left >= black.left + black.width - 1, inside: box.right <= col.right + 1, title: document.querySelector('.chroma-title').textContent }; });
+    ok(lay.sameLine && lay.capRight && lay.boxRight && lay.inside && lay.title === 'linear mixing & chromatic match', 'layout: the hue cap is right of the cluster count on one line; the group sits right of the black row, captioned with its output', lay);
+    // nothing is computed by itself: a change of a colour or a setting leaves both outputs as they were until Apply
+    await upload(path.join(TMP, 'rich.png').replace('rich.png', 'small.png'));
+    await click(); await waitDone();
+    const snap = () => ev(() => { const st = PM.gf.ui.state; return { lut: Array.from(st.outputs.lut.data).join(), chroma: Array.from(st.outputs.chroma.data).join(), applied: JSON.stringify(st.applied), opts: JSON.stringify(st.options), busy: st.busy, canvases: document.getElementById('lutCanvas').toDataURL() + document.getElementById('chromaCanvas').toDataURL() }; });
+    const base = await snap();
+    await ev(() => { window.__calls = 0; const f1 = PM.gf.engine.filterChroma, f2 = PM.gf.engine.filter; PM.gf.engine.filterChroma = function () { window.__calls++; return f1.apply(this, arguments); }; PM.gf.engine.filter = function () { window.__calls++; return f2.apply(this, arguments); }; window.__orig = [f1, f2]; });
+    await setStrength(20); await setNum('clusterCount', 9); await setNum('hueCap', 30);
+    await ev(() => { const s = document.querySelectorAll('#slots select'); s[0].value = 'Cerulean Blue Hue'; s[0].dispatchEvent(new Event('change')); const b = document.getElementById('blackSel'); b.value = 'none'; b.dispatchEvent(new Event('change')); });
+    await new Promise((r) => setTimeout(r, 500));
+    const idle = await snap();
+    ok(idle.lut === base.lut && idle.chroma === base.chroma && idle.applied === base.applied && idle.opts === base.opts && idle.canvases === base.canvases && !idle.busy && (await ev(() => window.__calls)) === 0, 'no automatic update: after changing colours, black and all three settings nothing was recomputed and nothing was redrawn');
+    ok(await ev(() => !('livePending' in PM.gf.ui.state)), 'the live-update state is gone');
+    // Apply: both outputs follow the new colours and settings
+    await click(); await waitDone();
+    const after = await snap(), calls = await ev(() => window.__calls);
+    ok(calls === 2 && after.lut !== base.lut && after.chroma !== base.chroma && JSON.parse(after.applied).primaries[0] === 'Cerulean Blue Hue' && JSON.parse(after.applied).black === false, 'Apply computes both methods (one table filter, one chromatic filter) with the new colours', [calls]);
+    const opt = await ev(() => { const st = PM.gf.ui.state; return { options: st.options, params: st.outputs.chroma.match.params, text: st.outputs.chroma.match.text }; });
+    ok(opt.options.strength === 2 && opt.options.clusters === 9 && opt.options.hueCap === 30 && opt.params.strength === 2 && opt.params.hueCap === 30 && opt.params.clusters <= 9 && /capped at 30 degrees/.test(opt.text), 'the settings are recorded and reached the chromatic filter', opt);
+    await ev(() => { PM.gf.engine.filterChroma = window.__orig[0]; PM.gf.engine.filter = window.__orig[1]; }); // take the counters off again
+    // strength 0: the chromatic output is each pixel's nearest mixture
+    await setStrength(0); await click(); await waitDone();
+    ok(await ev(() => PM.gf.ui.state.options.strength === 0 && PM.gf.ui.state.outputs.chroma.match.identity === true && /strength 0/.test(PM.gf.ui.state.outputs.chroma.match.text)), 'strength 0 is the plain nearest mixture');
+    // out-of-range values are clamped when read
+    await setStrength(53); await setNum('clusterCount', 999); await setNum('hueCap', 4);
+    await click(); await waitDone();
+    ok(await ev(() => PM.gf.ui.state.options.clusters === 64 && PM.gf.ui.state.options.hueCap === 5), 'a cluster count of 999 becomes 64 and a hue cap of 4 becomes 5');
+    await setNum('hueCap', 200); await setNum('clusterCount', ''); await click(); await waitDone();
+    ok(await ev(() => PM.gf.ui.state.options.hueCap === 90 && PM.gf.ui.state.options.clusters === 4), 'a hue cap of 200 becomes 90 (off) and an empty cluster count falls back to the default');
+    // a fresh page: nothing computed before the first Apply, and Apply without a picture still says so
     const p2 = await browser.newPage(); await p2.setViewport({ width: 1100, height: 900 });
     await p2.goto(url);
-    await p2.evaluate(() => { const t = document.getElementById('toneSel'); t.value = 'chromatic'; t.dispatchEvent(new Event('change')); const s = document.querySelectorAll('#slots select')[0]; s.value = 'Cerulean Blue Hue'; s.dispatchEvent(new Event('change')); const r = document.getElementById('strengthRange'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await p2.evaluate(() => { const s = document.querySelectorAll('#slots select')[0]; s.value = 'Cerulean Blue Hue'; s.dispatchEvent(new Event('change')); const r = document.getElementById('strengthRange'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await new Promise((r) => setTimeout(r, 300));
-    const fresh = await p2.evaluate(() => ({ out: !!PM.gf.ui.state.output, pending: PM.gf.ui.state.livePending, msg: document.getElementById('message').hidden ? '' : document.getElementById('message').textContent, results: document.getElementById('results').hidden }));
-    ok(!fresh.out && !fresh.pending && fresh.msg === '' && fresh.results, 'before the first Apply a change computes nothing and shows no message', fresh);
+    const fresh = await p2.evaluate(() => ({ out: !!PM.gf.ui.state.outputs, msg: document.getElementById('message').hidden ? '' : document.getElementById('message').textContent, results: document.getElementById('results').hidden }));
+    ok(!fresh.out && fresh.msg === '' && fresh.results, 'before the first Apply a change computes nothing and shows no message', fresh);
     await p2.evaluate(() => document.getElementById('applyBtn').click());
     ok((await p2.evaluate(() => document.getElementById('message').textContent)) === 'Choose an image file first.', 'Apply without a picture still shows "Choose an image file first."');
     await p2.close();
     // put the page back for the following sections
-    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b2 = document.getElementById('blackSel'); b2.value = 'include'; b2.dispatchEvent(new Event('change')); document.getElementById('clusterCount').value = '4'; document.getElementById('hueCap').value = '45'; document.getElementById('strengthRange').value = '53'; });
-    await ev(() => { document.querySelectorAll('#slots .slot')[0].querySelector('select').dispatchEvent(new FocusEvent('focusin', { bubbles: true })); }); // the first primary is the active one again
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b2 = document.getElementById('blackSel'); b2.value = 'include'; b2.dispatchEvent(new Event('change')); document.getElementById('clusterCount').value = '4'; document.getElementById('hueCap').value = '45'; document.getElementById('strengthRange').value = '53'; document.getElementById('strengthRange').dispatchEvent(new Event('input')); });
     ok(errors.length === 0, 'no errors', errors);
   }
 
@@ -691,19 +614,19 @@ const picture = (w, h) => (x, y) => {
   {
     const wide = writePng(path.join(TMP, 'wide.png'), 4000, 1000, picture(4000, 1000));
     await upload(wide); await click(); await waitDone(120000);
-    const r = await ev(() => ({ o: [origCanvas.width, origCanvas.height], f: [outCanvas.width, outCanvas.height], cap: origInfo.textContent, st: PM.gf.ui.state.image }));
-    ok(r.o.join() === '2000,500' && r.f.join() === '2000,500', 'a 4000 x 1000 picture is reduced to 2000 x 500 in both panels', r);
+    const r = await ev(() => ({ o: [origCanvas.width, origCanvas.height], f: [lutCanvas.width, lutCanvas.height], c: [chromaCanvas.width, chromaCanvas.height], cap: origInfo.textContent, st: PM.gf.ui.state.image }));
+    ok(r.o.join() === '2000,500' && r.f.join() === '2000,500' && r.c.join() === '2000,500', 'a 4000 x 1000 picture is reduced to 2000 x 500 in all three panels', r);
     ok(/reduced from 4000 x 1000/.test(r.cap), 'the caption says it was reduced', r.cap);
     ok(r.st.sourceWidth === 4000 && r.st.width === 2000, 'the stored input is the reduced image');
-    const dl = await ev(async () => { const a = document.getElementById('download'); for (let i = 0; i < 100 && !a.href; i++) await new Promise((x) => setTimeout(x, 50)); const b = await createImageBitmap(await (await fetch(a.href)).blob()); return [b.width, b.height]; });
+    const dl = await ev(async () => { const a = document.getElementById('downloadLut'); for (let i = 0; i < 100 && !a.href; i++) await new Promise((x) => setTimeout(x, 50)); const b = await createImageBitmap(await (await fetch(a.href)).blob()); return [b.width, b.height]; });
     ok(dl.join() === '2000,500', 'the PNG has the reduced size', dl);
     const cell = await ev(() => { // the downsampled pixels are the true area means: compare with the source file through an <img>
       const st = PM.gf.ui.state; return [st.image.data[0], st.image.data[1], st.image.data[2], st.image.data[3]]; });
     ok(cell[3] === 255, 'opaque after reduction');
     const tall = writePng(path.join(TMP, 'tall.png'), 800, 3000, picture(800, 3000));
     await upload(tall); await click(); await waitDone(120000);
-    const t = await ev(() => [origCanvas.width, origCanvas.height, outCanvas.width, outCanvas.height]);
-    ok(t.join() === '533,2000,533,2000', 'a tall 800 x 3000 picture becomes 533 x 2000', t);
+    const t = await ev(() => [origCanvas.width, origCanvas.height, lutCanvas.width, lutCanvas.height, chromaCanvas.width, chromaCanvas.height]);
+    ok(t.join() === '533,2000,533,2000,533,2000', 'a tall 800 x 3000 picture becomes 533 x 2000', t);
     const exact = writePng(path.join(TMP, 'exact.png'), 2000, 2000, picture(2000, 2000));
     await upload(exact); await click(); await waitDone(120000);
     const e = await ev(() => [origCanvas.width, origCanvas.height, PM.gf.ui.state.image.scaled]);
@@ -717,9 +640,9 @@ const picture = (w, h) => (x, y) => {
     ok((await visible('#wheelFig')) && !(await visible('#results')) && (await box('#wheelFig')).top >= (await box('#pickerCol')).bottom - 1, 'on a phone the wheel is there from the start, under the picker');
     await upload(small); await click(); await waitDone(); // (changing the viewport type reloads the page, so apply again)
     ok((await visible('#results')) && (await visible('#wheelFig')), 'results shown on the phone layout');
-    const m = await ev(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, wheel: document.getElementById('wheelCanvas').getBoundingClientRect().width, out: document.getElementById('outCanvas').getBoundingClientRect().width }));
-    const st = await Promise.all(['#origFig', '#outFig'].map(box));
-    ok(st[1].top > st[0].bottom - 1, 'on a phone the original and the output stack', st);
+    const m = await ev(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, wheel: document.getElementById('wheelCanvas').getBoundingClientRect().width, out: document.getElementById('lutCanvas').getBoundingClientRect().width }));
+    const st = await Promise.all(['#origFig', '#lutFig', '#chromaFig'].map(box));
+    ok(st[1].top > st[0].bottom - 1 && st[2].top > st[1].bottom - 1, 'on a phone the original and the two outputs stack', st);
     const [pw, pc, pk, ct] = await Promise.all(['#wheelFig', '#colors', '#pickerCol', '#controls'].map(box));
     ok(pc.bottom - 1 <= pk.top && pk.bottom - 1 <= pw.top && pw.bottom - 1 <= ct.top && pw.left < 30, 'on a phone the paints, the picker, the wheel and then the image controls stack in that order', [pc, pk, pw, ct]);
     const pkBox = await ev(() => { const r = document.querySelector('.pk').getBoundingClientRect(); return { left: r.left, right: innerWidth - r.right }; });

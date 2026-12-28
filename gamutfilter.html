@@ -20,22 +20,19 @@
         <canvas id="wheelCanvas" aria-label="Colour wheel showing where the three primaries are"></canvas>
         <figcaption id="wheelInfo" hidden></figcaption>
       </figure>
-      <section id="controls" aria-label="Black paint, brightness and image">
+      <section id="controls" aria-label="Black paint, chromatic match settings and image">
         <div class="ctl-row">
           <div id="blackRow" class="slots"></div>
-          <div id="toneBox">
-            <select id="toneSel" aria-label="Brightness">
-              <option value="stretch">Kubelka–Munk mixing LUT</option>
-              <option value="chromatic" title="A different mixing model: paints mix linearly in sRGB (the gamut is the convex hull of the paints, white and black); the chromatic differences between the picture's colours are kept as far as the paints allow">linear mixing &amp; chromatic match</option>
-            </select>
-            <label class="strength disabled" id="strengthRow" title="How strongly the chromatic differences between the picture's colours are kept (0 = each pixel goes to the nearest mixture, 10 = strongest). Only used by the chromatic entry.">
+          <div id="chromaBox">
+            <div class="chroma-title">linear mixing &amp; chromatic match</div>
+            <label class="strength" id="strengthRow" title="How strongly the chromatic differences between the picture's colours are kept (0 = each pixel goes to the nearest mixture, 10 = strongest). A setting of the linear mixing &amp; chromatic match output.">
               <span>Strength</span>
-              <input type="range" id="strengthRange" min="0" max="100" step="1" value="53" aria-label="Chromatic matching strength" disabled>
+              <input type="range" id="strengthRange" min="0" max="100" step="1" value="53" aria-label="Chromatic matching strength">
               <output id="strengthVal" for="strengthRange">5.3</output>
             </label>
-            <div class="chroma-opts" id="chromaOpts" hidden>
-              <label class="small" title="How many representative colours the picture is reduced to (4 to 64)">Clusters <input type="number" id="clusterCount" min="1" max="64" step="1" value="4" aria-label="Number of colour clusters"></label>
-              <label class="small" title="Largest turn of a colour's hue, in degrees of the opponent chroma plane (90 = no cap, the original algorithm)">Hue cap° <input type="number" id="hueCap" min="5" max="90" step="5" value="45" aria-label="Largest hue shift in degrees"></label>
+            <div class="chroma-opts" id="chromaOpts">
+              <label class="small" title="How many representative colours the picture is reduced to (1 to 64)">Clusters <input type="number" id="clusterCount" min="1" max="64" step="1" value="4" aria-label="Number of colour clusters"></label>
+              <label class="small" title="Largest turn of a colour's hue, in degrees of the opponent chroma plane (90 = no cap, the original algorithm)">Hue cap&deg; <input type="number" id="hueCap" min="5" max="90" step="5" value="45" aria-label="Largest hue shift in degrees"></label>
             </div>
           </div>
         </div>
@@ -54,16 +51,21 @@
     </div>
 
     <section id="results" aria-label="Results" hidden>
-      <div class="pair">
+      <div class="outputs">
         <figure id="origFig">
           <h2>Original</h2>
           <canvas id="origCanvas" aria-label="Original image"></canvas>
           <figcaption id="origInfo"></figcaption>
         </figure>
-        <figure id="outFig">
-          <h2>Output</h2>
-          <canvas id="outCanvas" aria-label="Filtered image"></canvas>
-          <figcaption><span id="stats"></span> <a id="download" download="gamut-filtered.png">Download PNG</a></figcaption>
+        <figure id="lutFig">
+          <h2>Kubelka–Munk mixing LUT</h2>
+          <canvas id="lutCanvas" aria-label="Output of the Kubelka–Munk mixing LUT"></canvas>
+          <figcaption><a id="downloadLut" download="gamut-filtered-lut.png">Download PNG</a></figcaption>
+        </figure>
+        <figure id="chromaFig">
+          <h2>linear mixing &amp; chromatic match</h2>
+          <canvas id="chromaCanvas" aria-label="Output of the linear mixing and chromatic match"></canvas>
+          <figcaption><a id="downloadChroma" download="gamut-filtered-chromatic.png">Download PNG</a></figcaption>
         </figure>
       </div>
     </section>
