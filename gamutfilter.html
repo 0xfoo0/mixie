@@ -23,7 +23,18 @@
       <section id="controls" aria-label="Black paint, brightness and image">
         <div class="ctl-row">
           <div id="blackRow" class="slots"></div>
-          <select id="toneSel" aria-label="Brightness"></select>
+          <div id="toneBox">
+            <select id="toneSel" aria-label="Brightness"></select>
+            <label class="strength disabled" id="strengthRow" title="How strongly the chromatic differences between the picture's colours are kept (0 = each pixel goes to the nearest mixture, 10 = strongest). Only used by the chromatic entry.">
+              <span>Strength</span>
+              <input type="range" id="strengthRange" min="0" max="100" step="1" value="53" aria-label="Chromatic matching strength" disabled>
+              <output id="strengthVal" for="strengthRange">5.3</output>
+            </label>
+            <div class="chroma-opts" id="chromaOpts" hidden>
+              <label class="small" title="How many representative colours the picture is reduced to (4 to 64)">Clusters <input type="number" id="clusterCount" min="1" max="64" step="1" value="4" aria-label="Number of colour clusters"></label>
+              <label class="small" title="Penalise turning a colour's hue; a chromatic gap that grows costs little"><input type="checkbox" id="protectHues"> Protect hues</label>
+            </div>
+          </div>
         </div>
         <div class="ctl-row">
           <div class="pick">
@@ -71,6 +82,7 @@
   <script src="gamutfilter/nearest.js"></script>
   <script src="gamutfilter/tone.js"></script>
   <script src="gamutfilter/apply.js"></script>
+  <script src="gamutfilter/chroma.js"></script>
   <script src="gamutfilter/engine.js"></script>
   <script src="gamutfilter/downsample.js"></script>
   <script src="gamutfilter/wheel.js"></script>

@@ -64,5 +64,20 @@
     return { data: runner.data, width: img.width, height: img.height, stats: runner.stats(), tone, ms: gf.util.now() - t0 };
   }
 
-  gf.engine = { build, filter, keyOf, clearCache() { cache.clear(); }, get cacheSize() { return cache.size; } };
+  // Chromatic matching (PM.gf.chroma): paints = { primaries: [[r, g, b] x3], white: [r, g, b], black: [r, g, b] | null }; the gamut is the convex hull of these points in
+  // sRGB, so there is no table to build and no brightness fit. opts: chromaStrength (0-10), chromaClusters, chromaProtect (config defaults), sliceMs, onProgress(fraction),
+  // differDE. Resolves to { data, width, height, stats, match: { mode, identity, params, text }, ms } (stats as filter's).
+  async function filterChroma(img, paints, opts) {
+    const o = settings(opts), progress = o.onProgress || function () {}, t0 = gf.util.now();
+    progress(0);
+    await gf.util.yieldNow(); // the analysis is one block of work: let the page draw the progress first
+    const f = gf.chroma.fit(img, paints, o), runner = gf.chroma.createRenderer(img, f, o);
+    while (!runner.step(o.sliceMs)) { progress(runner.progress()); await gf.util.yieldNow(); }
+    progress(1);
+    const match = { mode: 'chromatic', identity: !f.correct, text: gf.chroma.describe(f),
+      params: { clusters: f.used, strength: f.strength, protect: f.protect, passes: f.passes, ms: f.ms, centres: f.centres, offsets: f.offsets } };
+    return { data: runner.data, width: img.width, height: img.height, stats: runner.stats(), match, ms: gf.util.now() - t0 };
+  }
+
+  gf.engine = { build, filter, filterChroma, keyOf, clearCache() { cache.clear(); }, get cacheSize() { return cache.size; } };
 })();

@@ -284,7 +284,7 @@ const picture = (w, h) => (x, y) => {
   section('brightness menu');
   {
     const opts = await ev(() => Array.from(document.querySelectorAll('#toneSel option')).map((o) => [o.value, o.textContent]));
-    ok(opts.map((o) => o[0]).join() === 'none,compress,stretch' && opts.map((o) => o[1]).join('|') === "Closest colour only|Keep shadows and highlights|Use the paints' full range", 'the menu offers the three modes, one choice', opts);
+    ok(opts.map((o) => o[0]).join() === 'none,compress,stretch,chromatic' && opts.map((o) => o[1]).join('|') === "Closest colour only|Keep shadows and highlights|Use the paints' full range|Chromatic matching", 'the menu offers the three brightness modes and chromatic matching, one choice', opts);
     ok(await ev(() => document.getElementById('toneSel').value === 'stretch' && document.getElementById('toneSel').tagName === 'SELECT'), 'a drop-down, defaulting to the full range (stretch)');
     const [sel, col, lab] = await Promise.all(['#toneSel', '#controls', '#blackRow'].map(box));
     ok(sel.left + sel.width <= col.left + col.width + 1 && sel.left >= lab.left + lab.width - 1 && sel.top < lab.bottom && sel.bottom > lab.top && sel.bottom <= (await box('#pickBtn')).top, 'it sits right of the black paint row (level with it), above the image row', [sel, lab, col]);
@@ -304,6 +304,65 @@ const picture = (w, h) => (x, y) => {
     ok(direct.join() === none.data.join(), '"Closest colour only" reproduces the plain nearest-colour filter exactly');
     ok(/differ visibly from the original/.test(str.text) && !/cannot mix/.test(str.text), 'the stats are worded against the original, no claim about mixability', str.text);
     await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'include'; b.dispatchEvent(new Event('change')); document.getElementById('toneSel').value = 'stretch'; });
+    ok(errors.length === 0, 'no errors', errors);
+  }
+
+  section('chromatic matching (in the same menu): linear mixing, no gamut table');
+  {
+    const pick = (v) => ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); return t.value; }, v);
+    const setStrength = (x) => ev((v) => { const e = document.getElementById('strengthRange'); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); return document.getElementById('strengthVal').textContent; }, x);
+    const sl = () => ev(() => { const r = document.getElementById('strengthRange'), o = document.getElementById('chromaOpts'), row = document.getElementById('strengthRow'); return { value: r.value, step: r.step, min: r.min, max: r.max, label: document.getElementById('strengthVal').textContent, disabled: r.disabled, dim: row.classList.contains('disabled'), opacity: Number(getComputedStyle(row).opacity), optsHidden: o.hidden, optsShown: o.getClientRects().length > 0, clusters: document.getElementById('clusterCount').value, protect: document.getElementById('protectHues').checked, fitBox: !!document.getElementById('fitBrightness'), title: row.title }; });
+    const colW = (await box('#controls')).width, selBox0 = await box('#toneSel');
+    const s0 = await sl();
+    ok(s0.disabled && s0.dim && s0.opacity < 0.6 && s0.optsHidden && !s0.optsShown && s0.value === '53' && s0.label === '5.3', 'while a brightness entry is chosen the strength slider (0-10, 5.3) is dimmed and disabled and the other settings are hidden', s0);
+    ok(!s0.fitBox, 'there is no "fit brightness" option');
+    const selBoxBefore = await box('#toneSel'), rowBefore = await box('#strengthRow'), pickBefore = await box('#pickBtn');
+    ok(rowBefore.top >= selBoxBefore.bottom - 1 && rowBefore.left >= selBoxBefore.left - 1 && rowBefore.left + rowBefore.width <= selBoxBefore.left + selBoxBefore.width + 1 && rowBefore.bottom <= pickBefore.top + 1, 'the slider sits under the menu, inside its width, above the image row', [selBoxBefore, rowBefore]);
+    await pick('chromatic');
+    const s1 = await sl();
+    ok(!s1.disabled && !s1.dim && s1.value === '53' && s1.label === '5.3' && s1.step === '1' && s1.min === '0' && s1.max === '100' && !s1.optsHidden && s1.optsShown && s1.clusters === '4' && !s1.protect, 'choosing it: the slider reads 0-10 (5.3), and the settings appear: 4 clusters, no hue protection', s1);
+    ok(/chromatic differences/.test(s1.title), 'the slider\'s tooltip describes this entry', s1.title);
+    ok((await setStrength(30)) === '3.0' && (await setStrength(53)) === '5.3', 'moving the slider shows tenths');
+    // apply: weak blue sky, yellow and red discs, default presets
+    await upload(path.join(TMP, 'sky-discs.png'));
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b = document.getElementById('blackSel'); b.value = 'include'; b.dispatchEvent(new Event('change')); });
+    await click(); await waitDone();
+    const r = await ev(() => {
+      const st = PM.gf.ui.state, d = st.output.data, C = PM.color;
+      const rgb = (c) => C.hexToRgb(c.hex);
+      return PM.gf.sources.get('presets').resolve(PM.gf.ui.selection()).then((res) => {
+        const pts = res.primaries.concat([res.white], res.black ? [res.black] : []).map((c) => PM.gf.chroma.toOpponent(...rgb(c))), proj = PM.gf.chroma.projector(pts);
+        let worst = 0;
+        for (let i = 0; i < d.length; i += 4) { const p = proj(...PM.gf.chroma.toOpponent(d[i], d[i + 1], d[i + 2])), back = [p[0] + 1.375 * p[1] + 0.5 * p[2], p[0] - 0.625 * p[1] + 0.5 * p[2], p[0] - 0.125 * p[1] - 1.5 * p[2]]; worst = Math.max(worst, Math.abs(back[0] - d[i]), Math.abs(back[1] - d[i + 1]), Math.abs(back[2] - d[i + 2])); }
+        return { options: st.options, gamut: st.gamut, mode: st.output.match.mode, clusters: st.output.match.params.clusters, text: document.getElementById('stats').textContent, worst, data: Array.from(d), w: st.output.width };
+      });
+    });
+    ok(r.options.match === 'chromatic' && r.options.strength === 5.3 && r.options.clusters === 4 && r.options.protect === false && r.mode === 'chromatic' && r.gamut === null, 'the applied options record the settings; no gamut table was built', r.options);
+    ok(/Chromatic matching: \d colour clusters at strength 5.3/.test(r.text) && r.clusters <= 4 && !/Brightness/.test(r.text), 'the stats line says what was done (the test picture has only three distinct colours, so three clusters are used)', r.text);
+    ok(r.worst <= 1.5, 'every output colour is within 1.5 levels of the hull of the paints, white and black (worst ' + r.worst.toFixed(2) + ')', r.worst);
+    ok(r.w === 200 && (await visible('#outCanvas')), 'the result is shown');
+    const [colW1, selBox1] = [(await box('#controls')).width, await box('#toneSel')];
+    ok(Math.abs(colW1 - colW) < 1 && Math.abs(selBox1.width - selBox0.width) < 1 && Math.abs(selBox1.left - selBox0.left) < 1, 'the extra settings do not change the width of the controls or the menu', [colW, colW1]);
+    // strength 0: each pixel to the nearest mixture only
+    await setStrength(0); await click(); await waitDone();
+    const z = await ev(() => ({ identity: PM.gf.ui.state.output.match.identity, text: document.getElementById('stats').textContent, strength: PM.gf.ui.state.options.strength, data: Array.from(PM.gf.ui.state.output.data) }));
+    ok(z.strength === 0 && z.identity && /strength 0/.test(z.text) && z.data.join() !== r.data.join(), 'strength 0 is the plain nearest mixture and differs from 5.3', z.text);
+    // the other settings are passed on
+    await setStrength(30);
+    await ev(() => { const c = document.getElementById('clusterCount'); c.value = '8'; c.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('protectHues').checked = true; });
+    await click(); await waitDone();
+    const y = await ev(() => ({ o: PM.gf.ui.state.options, text: document.getElementById('stats').textContent }));
+    ok(y.o.strength === 3 && y.o.clusters === 8 && y.o.protect === true && /colour clusters at strength 3/.test(y.text) && /hues protected/.test(y.text), 'cluster count, hue protection and strength are passed on and named', y);
+    await ev(() => { document.getElementById('clusterCount').value = '999'; });
+    await click(); await waitDone();
+    ok((await ev(() => PM.gf.ui.state.options.clusters)) === 64, 'a cluster count of 999 becomes 64');
+    // back to a brightness entry: slider disabled, settings hidden, the plain match runs again
+    await pick('stretch');
+    const s3 = await sl();
+    ok(s3.disabled && s3.optsHidden, 'a brightness entry disables the slider and hides the extra settings');
+    await click(); await waitDone();
+    ok(await ev(() => PM.gf.ui.state.options.match === 'clip' && PM.gf.ui.state.gamut !== null && !PM.gf.ui.state.output.match && !/Chromatic/.test(document.getElementById('stats').textContent)), 'it runs the plain closest-colour match again (a gamut table, no chromatic sentence)');
+    await ev(() => { document.getElementById('clusterCount').value = '4'; document.getElementById('protectHues').checked = false; const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); });
     ok(errors.length === 0, 'no errors', errors);
   }
 

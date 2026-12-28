@@ -25,7 +25,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('request', (r) => requests.push(r.url()));
-  await page.goto('file://' + path.join(root, 'index.html'));
+  await page.goto('file://' + path.join(root, 'paintmixer.html'));
   const $ = (s) => page.$(s);
   // --- read real rendered pixels (to test what the slider tracks actually look like) ---
   const zlib = require('zlib');
@@ -134,7 +134,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     const presetFile = fs2.readFileSync(path.join(root, 'presets.js'), 'utf8');
     const shipped = new Function('window', presetFile + '; return window.PM.PRESETS;')({ PM: undefined, }) ;
     ok(await visible('#presetRow'), 'the Preset row is shown');
-    ok(/id="presetRow"[^>]*\bhidden\b/.test(fs2.readFileSync(path.join(root, 'index.html'), 'utf8')), 'but the markup starts it hidden, so a missing presets.js can never make it flash up and vanish'); // (fs2 is defined just above)
+    ok(/id="presetRow"[^>]*\bhidden\b/.test(fs2.readFileSync(path.join(root, 'paintmixer.html'), 'utf8')), 'but the markup starts it hidden, so a missing presets.js can never make it flash up and vanish'); // (fs2 is defined just above)
     const texts = await optionTexts();
     ok(texts[0] === '(none)' && texts.length === 1 + shipped.length && texts.slice(1).join('|') === shipped.map((p) => p.name).join('|'), '"(none)" first, then the presets from presets.js in file order', texts);
     ok((await val('#preset')) === '', '"(none)" is selected at first');
@@ -191,7 +191,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     // ---- the config file is user-edited, so bad input must not break the page ----
     const variant = async (label, presetsSource) => {
       const dir = fs2.mkdtempSync(path.join(os.tmpdir(), 'colorfle-presets-'));
-      for (const f of ['index.html', 'style.css']) fs2.copyFileSync(path.join(root, f), path.join(dir, f));
+      for (const f of ['paintmixer.html', 'style.css']) fs2.copyFileSync(path.join(root, f), path.join(dir, f));
       fs2.cpSync(path.join(root, 'js'), path.join(dir, 'js'), { recursive: true });
       if (presetsSource !== null) fs2.writeFileSync(path.join(dir, 'presets.js'), presetsSource);
       const p2 = await browser.newPage();
@@ -206,7 +206,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
         new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
         document.addEventListener('readystatechange', check);
       });
-      await p2.goto('file://' + path.join(dir, 'index.html'));
+      await p2.goto('file://' + path.join(dir, 'paintmixer.html'));
       const r = {
         label, warns, errs, everShown: await p2.evaluate(() => window.__rowEverShown),
         rowShown: await p2.$eval('#presetRow', (e) => !e.hidden),
@@ -272,7 +272,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     // a throwaway copy of the page with its own presets.js; rebuild = also run tools/build-spectra.js on it
     const open = async (source, rebuild, viewport) => {
       const dir = fs2.mkdtempSync(path.join(os.tmpdir(), 'colorfle-sets-'));
-      for (const f of ['index.html', 'style.css']) fs2.copyFileSync(path.join(root, f), path.join(dir, f));
+      for (const f of ['paintmixer.html', 'style.css']) fs2.copyFileSync(path.join(root, f), path.join(dir, f));
       fs2.cpSync(path.join(root, 'js'), path.join(dir, 'js'), { recursive: true });
       fs2.writeFileSync(path.join(dir, 'presets.js'), source);
       if (rebuild) cp.execFileSync('node', [path.join(root, 'tools', 'build-spectra.js'), '--presets', path.join(dir, 'presets.js'), '--out', path.join(dir, 'js', 'spectra.js')], { env: Object.assign({}, process.env, { QUIET: '1' }), stdio: 'pipe' });
@@ -281,7 +281,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
       const warns = [], errs = [];
       p2.on('console', (m) => { if (m.type() === 'warn' || m.type() === 'warning') warns.push(m.text()); if (m.type() === 'error') errs.push(m.text()); });
       p2.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
-      await p2.goto('file://' + path.join(dir, 'index.html'));
+      await p2.goto('file://' + path.join(dir, 'paintmixer.html'));
       return {
         p2, warns, errs,
         vis: (s) => p2.$eval(s, (e) => !e.hidden && e.offsetParent !== null),
@@ -713,7 +713,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     {
       const p2 = await browser.newPage();
       await p2.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-      await p2.goto('file://' + path.join(root, 'index.html'));
+      await p2.goto('file://' + path.join(root, 'paintmixer.html'));
       await p2.evaluate((hex) => { const e = document.getElementById('fHex'); e.focus(); e.value = hex; e.dispatchEvent(new Event('input', { bubbles: true })); }, toHex(twoRgb));
       await p2.click('#debugBtn');
       await p2.waitForFunction(() => /Full solve/.test(document.getElementById('dbgStats').textContent) && document.getElementById('dbgRowsSimple').children.length === 8, { timeout: 8000 });
@@ -1073,7 +1073,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     });
     const pw = await browser.newPage();
     await pw.setViewport({ width: 1100, height: 800 });
-    await pw.goto('file://' + path.join(root, 'index.html'));
+    await pw.goto('file://' + path.join(root, 'paintmixer.html'));
     let h = await home(pw);
     ok(h.inQuiz && !h.inLeft && h.parent === 'quiz', 'two-column layout: the checkboxes belong to the practice panel', h);
     ok(await pw.evaluate(() => document.querySelectorAll('.left input[type="checkbox"]').length === 0 && document.querySelector('.actions').children.length === 1), 'and the left panel has none: its action area holds only the two start buttons');
@@ -1108,7 +1108,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
     // the first page of the phone layout has them too (no round needed)
     const pp = await browser.newPage();
     await pp.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-    await pp.goto('file://' + path.join(root, 'index.html'));
+    await pp.goto('file://' + path.join(root, 'paintmixer.html'));
     ok((await home(pp)).parent === 'app' && await shownIn(pp, '#livePreview') && await shownIn(pp, '#sv'), 'phone, picker page: the checkboxes are at the top even though no round has started');
     await pp.close(); await pw.close();
   }
@@ -1228,7 +1228,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
       p2.on('pageerror', (e) => log.errs.push('pageerror: ' + e.message));
       p2.on('console', (m) => { if (m.type() === 'error') log.errs.push(m.text()); });
       p2.on('dialog', async (d) => { log.dialogs.push(d.message()); await d.dismiss(); });
-      await p2.goto('file://' + path.join(root, 'index.html'));
+      await p2.goto('file://' + path.join(root, 'paintmixer.html'));
       return { p2, log };
     };
     const metrics = (p2) => p2.evaluate(() => {
@@ -1266,7 +1266,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
       p2.on('pageerror', (e) => log.errs.push('pageerror: ' + e.message));
       p2.on('console', (m) => { if (m.type() === 'error') log.errs.push(m.text()); });
       p2.on('dialog', async (d) => { log.dialogs.push(d.message()); await d.dismiss(); });
-      await p2.goto('file://' + path.join(root, 'index.html'));
+      await p2.goto('file://' + path.join(root, 'paintmixer.html'));
       return { p2, log };
     };
     // is this element really on screen? (not display:none, has a box)
@@ -1361,7 +1361,7 @@ const RED_W = 0, ALIZARIN = 1, HANSA = 2, LEMON = 3, ULTRA = 4, CERULEAN = 5, WH
         for (const side of ['left', 'right']) {
           const p3 = await browser.newPage();
           await p3.setViewport({ width: w, height: h, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-          await p3.goto('file://' + path.join(root, 'index.html'));
+          await p3.goto('file://' + path.join(root, 'paintmixer.html'));
           await p3.click('#shuffleBtn'); await p3.waitForSelector('#quiz:not([hidden])');
           const x = await p3.evaluate((side) => { const r = document.querySelector('.mix-row').getBoundingClientRect(); return Math.round(side === 'left' ? r.left + 12 : r.right - 12); }, side);
           const startY = Math.round(h * 0.75), before = await p3.evaluate(() => window.scrollY);

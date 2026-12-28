@@ -20,6 +20,10 @@
     tonePercentile: 0.5,      // the image's range is its 0.5% .. 99.5% lightness percentiles, so a few stray pixels do not set it
     toneMinSpan: 0.05,        // 'stretch' leaves an image alone whose range is narrower than this (it would only amplify noise)
     analysisPixels: 250000,   // the image is measured on a regular grid of about this many pixels
+    // --- chromatic matching with linear mixing (PLAN.md F19, chroma.js): the defaults are the settings the user found best on the example ---
+    chromaStrength: 5.3,      // 0 = nearest mixture only .. 10
+    chromaClusters: 4,        // representative colours (1-64)
+    chromaProtect: false,     // protect hues (weights hue turns, makes a growing chromatic gap cheap)
     // --- the input image (see PLAN.md F3b) ---
     maxWidth: 2000,
     maxHeight: 2000,

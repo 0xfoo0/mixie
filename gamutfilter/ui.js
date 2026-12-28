@@ -40,8 +40,31 @@
     const blackSlot = gf.inputs.blackMenu({ preset: blackPreset, on: cfg.defaultBlack });
     $('blackRow').appendChild(blackSlot.element);
     const toneSel = $('toneSel');
+    // one drop-down: the brightness modes (the plain closest-colour match with that brightness fit), then 'Chromatic matching' (value 'chromatic': a different mixing
+    // model with its own settings and no gamut table, PLAN.md F19). Values: a brightness mode name, or 'chromatic'.
     gf.tone.modes.list().forEach((m) => { const op = document.createElement('option'); op.value = m.name; op.textContent = m.label; toneSel.appendChild(op); });
+    { const op = document.createElement('option'); op.value = 'chromatic'; op.textContent = 'Chromatic matching'; op.title = 'A different mixing model: paints mix linearly in sRGB (the gamut is the convex hull of the paints, white and black); the chromatic differences between the picture\'s colours are kept as far as the paints allow'; toneSel.appendChild(op); }
     toneSel.value = cfg.toneMode;
+    // The Strength slider and the cluster / hue settings belong to the chromatic entry: strength 0-10 (the slider holds tenths, shown as a plain number). They are
+    // dimmed and disabled (the strength) or hidden (the other two) while a brightness entry is chosen.
+    const strengthRange = $('strengthRange'), strengthVal = $('strengthVal'), strengthRow = $('strengthRow'), chromaOpts = $('chromaOpts');
+    strengthRange.value = String(Math.round(cfg.chromaStrength * 10));
+    function syncStrength() {
+      const on = toneSel.value === 'chromatic';
+      strengthVal.textContent = (Number(strengthRange.value) / 10).toFixed(1);
+      strengthRange.disabled = !on; strengthRow.classList.toggle('disabled', !on);
+      chromaOpts.hidden = !on;
+    }
+    toneSel.addEventListener('change', syncStrength); strengthRange.addEventListener('input', syncStrength);
+    syncStrength();
+    const clusterInput = $('clusterCount'), protectBox = $('protectHues');
+    clusterInput.value = String(cfg.chromaClusters); protectBox.checked = cfg.chromaProtect;
+    function chosen() {
+      const v = toneSel.value;
+      if (v !== 'chromatic') return { tone: v, match: 'clip' };
+      const k = Math.round(Number(clusterInput.value));
+      return { match: 'chromatic', strength: Number(strengthRange.value) / 10, clusters: Math.max(1, Math.min(64, Number.isFinite(k) ? k : cfg.chromaClusters)), protect: protectBox.checked };
+    }
     if (fatal) { say(fatal); applyBtn.disabled = true; }
 
     // The wheel is a live view of the CURRENT colours (the images below describe the applied selection).
@@ -106,10 +129,19 @@
         const image = await gf.imageio.loadFile(file);
         const resolved = await source.resolve(sel);
         show(0, 'Preparing the paints...');
-        const gamut = await gf.engine.build(resolved.paints, { onProgress: (f) => show(f, 'Preparing the paints... ' + Math.round(f * 100) + '%') });
-        show(0, 'Filtering...');
-        const options = { tone: toneSel.value };
-        const out = await gf.engine.filter(gamut, image, { tone: options.tone, onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
+        const options = chosen();
+        let gamut = null, out;
+        if (options.match === 'chromatic') {
+          // linear mixing in sRGB: the gamut is the hull of the paints' colours, nothing to build; the white and the black are the paints' own colours
+          const rgbOf = (c) => PM.color.hexToRgb(c.hex);
+          const paints = { primaries: resolved.primaries.map(rgbOf), white: rgbOf(resolved.white), black: resolved.black ? rgbOf(resolved.black) : null };
+          show(0, 'Filtering...');
+          out = await gf.engine.filterChroma(image, paints, { chromaStrength: options.strength, chromaClusters: options.clusters, chromaProtect: options.protect, onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
+        } else {
+          gamut = await gf.engine.build(resolved.paints, { onProgress: (f) => show(f, 'Preparing the paints... ' + Math.round(f * 100) + '%') });
+          show(0, 'Filtering...');
+          out = await gf.engine.filter(gamut, image, { tone: options.tone, onProgress: (f) => show(f, 'Filtering... ' + Math.round(f * 100) + '%') });
+        }
 
         drawImage($('origCanvas'), image);
         drawImage($('outCanvas'), out);
@@ -118,7 +150,7 @@
         const st = out.stats;
         $('stats').textContent = 'Average error ' + st.meanError.toFixed(3) + ', largest ' + st.maxError.toFixed(3) +
           ' (Oklab distance from the original; about 0.02 is just visible). ' + pct(st.differShare) + ' of the pixels differ visibly from the original (more than ' +
-          st.differDE + '). ' + out.tone.text;
+          st.differDE + '). ' + (out.tone ? out.tone.text : '') + (out.match ? ' ' + out.match.text : '');
         if (downloadUrl) URL.revokeObjectURL(downloadUrl);
         $('download').removeAttribute('href');
         $('outCanvas').toBlob((blob) => {

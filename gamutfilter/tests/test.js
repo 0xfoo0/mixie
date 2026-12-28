@@ -11,7 +11,7 @@ vm.createContext(sandbox);
 const load = (f) => vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
 // the page's order; js/solver.js is not on the page: the tests use it only as an independent oracle
 ['js/spectra.js', 'js/color.js', 'js/mix.js', 'js/solver.js', 'presets.js', 'js/palette.js'].forEach(load);
-['config', 'spectrum', 'scatter', 'customcolor', 'colorsource', 'metric', 'sampler', 'nearest', 'tone', 'apply', 'engine', 'downsample', 'wheel', 'imageio', 'inputs'].forEach((n) => load('gamutfilter/' + n + '.js'));
+['config', 'spectrum', 'scatter', 'customcolor', 'colorsource', 'metric', 'sampler', 'nearest', 'tone', 'apply', 'chroma', 'engine', 'downsample', 'wheel', 'imageio', 'inputs'].forEach((n) => load('gamutfilter/' + n + '.js'));
 const PM = sandbox.window.PM, gf = PM.gf, C = PM.color, M = PM.mix;
 
 let passed = 0, failed = 0;
@@ -872,6 +872,82 @@ function randomPixels(n, seed) {
     ok(Math.abs(P.grayRgb()[0] - 128) < 8 && P.cusp(0) > 0.2, 'helpers: the grey and the cusp chroma of red');
     // the HSB wheel is still there for comparison, with white in the middle
     ok(W.spaces.hsb.fromXY(0, 0).join() === '255,255,255', 'the HSB space is still available (white centre)');
+  }
+
+  section('chromatic matching (chroma.js): linear mixing in sRGB, the convex hull of the paints');
+  {
+    const PRIM = [[124, 180, 212], [164, 93, 103], [117, 165, 163]], WHITE = [255, 255, 255], BLACK = [0, 0, 0];
+    const fnv = (a) => { let h = 2166136261; for (const b of a) { h ^= b; h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; };
+    // the scene of the golden hashes below: they are the output of the ORIGINAL implementation (dev_example/gamutfilter.html, createGamutFilter) on it
+    const pscene = () => {
+      const rg = seeded(11);
+      return image(96, 64, (x, y) => {
+        let c;
+        if (y < 28) c = [150 + x * 0.6, 185 + x * 0.2, 225 - x * 0.3]; else if (Math.hypot(x - 30, y - 46) < 12) c = [235, 215, 40]; else if (Math.hypot(x - 66, y - 46) < 12) c = [200, 30, 60];
+        else if (x > 84) c = [245, 245, 240]; else c = [105 + (y - 28) * 1.5, 120 + (y - 28), 100 + x * 0.3];
+        const o = c.map((v) => Math.max(0, Math.min(255, v + (rg() - 0.5) * 8))); o.push(x < 3 && y < 3 ? 0 : 255); return o;
+      });
+    };
+    const run = async (im, paints, o) => gf.engine.filterChroma(im, paints, Object.assign({ sliceMs: 1e5 }, o));
+    const ps = pscene();
+    const cases = [['default', { black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4, chromaProtect: false }, 3236659453],
+      ['protect hues', { black: BLACK }, { chromaStrength: 3, chromaClusters: 8, chromaProtect: true }, 2991587661],
+      ['no black', { black: null }, { chromaStrength: 5.3, chromaClusters: 6, chromaProtect: false }, 1456107048],
+      ['strength 0', { black: BLACK }, { chromaStrength: 0, chromaClusters: 4, chromaProtect: false }, 1420683859]];
+    for (const [name, pp, oo, hash] of cases) {
+      const out = await run(ps, Object.assign({ primaries: PRIM, white: WHITE }, pp), oo);
+      ok(fnv(out.data) === hash, 'the port gives the original implementation\'s pixels, byte for byte (' + name + ')', fnv(out.data));
+    }
+    // the projector: exact nearest point of the hull
+    const toO = gf.chroma.toOpponent, pts = PRIM.concat([WHITE, BLACK]).map((c) => toO(c[0], c[1], c[2])), proj = gf.chroma.projector(pts), rr = seeded(5);
+    const inside = [0, 0, 0].map((_, k) => pts.reduce((a, p) => a + p[k] / pts.length, 0));
+    ok(dist(proj(inside[0], inside[1], inside[2]), inside) < 1e-9, 'a point inside the hull is returned unchanged');
+    ok(pts.every((p) => dist(proj(p[0], p[1], p[2]), p) < 1e-6), 'every corner of the hull projects to itself');
+    let worst = 0, outsideCount = 0;
+    for (let t = 0; t < 300; t++) {
+      const q = [rr() * 300 - 20, rr() * 300 - 150, rr() * 300 - 150], pq = proj(q[0], q[1], q[2]);
+      if (dist(proj(pq[0], pq[1], pq[2]), pq) > 1e-6) worst = Infinity;                       // idempotent
+      let best = Infinity; // brute force: no random mixture of the five points is nearer than the projection
+      for (let s = 0; s < 400; s++) { const w = pts.map(() => -Math.log(rr() + 1e-12)), sum = w.reduce((a, b) => a + b, 0), m = [0, 1, 2].map((k) => pts.reduce((a, p, i) => a + (w[i] / sum) * p[k], 0)); best = Math.min(best, dist(q, m)); }
+      if (dist(q, pq) > best + 1e-6) worst = Infinity;
+      if (dist(q, pq) > 1e-9) outsideCount++;
+    }
+    ok(worst === 0 && outsideCount > 150, 'the projection is idempotent and no random mixture of the paints is nearer to the query than it is (300 queries, ' + outsideCount + ' outside the hull)');
+    // containment: every output pixel is a mixture of the paints (inside the hull, to rounding of the bytes), at several settings
+    const rpx = randomPixels(6000, 91);
+    for (const [name, pp, oo] of [['black', { black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4 }], ['no black', { black: null }, { chromaStrength: 8, chromaClusters: 12, chromaProtect: true }], ['many clusters', { black: BLACK }, { chromaStrength: 10, chromaClusters: 32 }]]) {
+      const out = await run(rpx, Object.assign({ primaries: PRIM, white: WHITE }, pp), oo);
+      const hp = (pp.black ? PRIM.concat([WHITE, BLACK]) : PRIM.concat([WHITE])).map((c) => toO(c[0], c[1], c[2])), pj = gf.chroma.projector(hp);
+      let far = 0, worstRgb = 0;
+      for (let i = 0; i < 6000; i++) {
+        const r = out.data[4 * i], g = out.data[4 * i + 1], b = out.data[4 * i + 2], p = pj(...toO(r, g, b)), back = [p[0] + 1.375 * p[1] + 0.5 * p[2], p[0] - 0.625 * p[1] + 0.5 * p[2], p[0] - 0.125 * p[1] - 1.5 * p[2]];
+        const dd = Math.max(Math.abs(back[0] - r), Math.abs(back[1] - g), Math.abs(back[2] - b)); worstRgb = Math.max(worstRgb, dd); if (dd > 1.5) far++;
+      }
+      ok(far === 0, 'containment (' + name + '): every output colour is within 1.5 levels of the hull of the paints, white' + (pp.black ? ' and black' : '') + ' (worst ' + worstRgb.toFixed(2) + ')', [far, worstRgb]);
+    }
+    // behaviour
+    const sceneP = (st) => run(ps, { primaries: PRIM, white: WHITE, black: BLACK }, { chromaStrength: st, chromaClusters: 4 });
+    const o0 = await sceneP(0), o53 = await sceneP(5.3), o53b = await sceneP(5.3);
+    ok(o53.data.join() === o53b.data.join() && o53.match.params.clusters === 4, 'deterministic; four clusters as asked');
+    ok(o0.match.identity && !o53.match.identity && /strength 0/.test(o0.match.text) && /4 colour clusters at strength 5.3/.test(o53.match.text), 'the result says what was done', [o0.match.text, o53.match.text]);
+    // alpha: transparent pixels are copied, alpha is kept
+    ok(o53.data[0] === ps.data[0] && o53.data[1] === ps.data[1] && o53.data[2] === ps.data[2] && o53.data[3] === 0 && o53.data[(40 * 96 + 50) * 4 + 3] === 255, 'transparent pixels are copied, alpha is kept');
+    // the effect: the weak blue sky is moved toward a stronger blue than the plain nearest mixture gives (the chromatic difference to the yellow is kept)
+    const skyOf = (o) => C.rgbToOklab([o.data[(10 * 96 + 40) * 4], o.data[(10 * 96 + 40) * 4 + 1], o.data[(10 * 96 + 40) * 4 + 2]]);
+    ok(skyOf(o53)[2] < skyOf(o0)[2] - 0.01, 'strength 5.3 makes the sky bluer than the plain nearest mixture does (b ' + skyOf(o0)[2].toFixed(3) + ' -> ' + skyOf(o53)[2].toFixed(3) + ')', [skyOf(o0), skyOf(o53)]);
+    // statistics against a direct computation
+    let sum = 0, cnt = 0, mx = 0;
+    for (let i = 0; i < 96 * 64; i++) { if (!ps.data[4 * i + 3]) continue; const a = C.rgbToOklab([ps.data[4 * i], ps.data[4 * i + 1], ps.data[4 * i + 2]]), b = C.rgbToOklab([o53.data[4 * i], o53.data[4 * i + 1], o53.data[4 * i + 2]]), d = dist(a, b); sum += d; cnt++; if (d > mx) mx = d; }
+    ok(o53.stats.pixels === cnt && near(o53.stats.meanError, sum / cnt, 1e-6) && near(o53.stats.maxError, mx, 1e-6), 'statistics equal a direct computation (transparent pixels not counted)', [o53.stats, sum / cnt]);
+    // errors, and the engine's other entry point refuses this mode
+    for (const [bad, why] of [[{ chromaStrength: -1 }, 'negative strength'], [{ chromaClusters: 0 }, '0 clusters'], [{ chromaClusters: 65 }, '65 clusters'], [{ chromaClusters: 2.5 }, 'a fractional cluster count']]) {
+      let t = false; try { await run(ps, { primaries: PRIM, white: WHITE, black: BLACK }, bad); } catch (e) { t = /strength|cluster/i.test(e.message); } ok(t, 'refused: ' + why);
+    }
+    let t2 = false; try { await run(ps, { primaries: [[300, 0, 0], PRIM[1], PRIM[2]], white: WHITE, black: null }, {}); } catch (e) { t2 = /channels/.test(e.message); } ok(t2, 'refused: a channel outside 0-255');
+    // speed (inside a vm context, which is several times slower than a browser)
+    const big = image(500, 400, (x, y) => [Math.min(255, 90 + x / 4 + (Math.hypot(x - 200, y - 200) < 90 ? 100 : 0)), 140 + y / 6, 200 - x / 5]);
+    const tt = Date.now(); await run(big, { primaries: PRIM, white: WHITE, black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4 });
+    ok(Date.now() - tt < 8000, 'speed: 200k pixels in ' + (Date.now() - tt) + ' ms (inside a vm context)');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
