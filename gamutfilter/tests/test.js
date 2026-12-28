@@ -859,13 +859,12 @@ function randomPixels(n, seed) {
     };
     const run = async (im, paints, o) => gf.engine.filterChroma(im, paints, Object.assign({ sliceMs: 1e5 }, o));
     const ps = pscene();
-    const cases = [['default', { black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4, chromaProtect: false }, 3236659453],
-      ['protect hues', { black: BLACK }, { chromaStrength: 3, chromaClusters: 8, chromaProtect: true }, 2991587661],
-      ['no black', { black: null }, { chromaStrength: 5.3, chromaClusters: 6, chromaProtect: false }, 1456107048],
-      ['strength 0', { black: BLACK }, { chromaStrength: 0, chromaClusters: 4, chromaProtect: false }, 1420683859]];
+    const cases = [['default', { black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4, chromaHueCap: 90 }, 3236659453],
+      ['no black', { black: null }, { chromaStrength: 5.3, chromaClusters: 6, chromaHueCap: 90 }, 1456107048],
+      ['strength 0', { black: BLACK }, { chromaStrength: 0, chromaClusters: 4, chromaHueCap: 90 }, 1420683859]];
     for (const [name, pp, oo, hash] of cases) {
       const out = await run(ps, Object.assign({ primaries: PRIM, white: WHITE }, pp), oo);
-      ok(fnv(out.data) === hash, 'the port gives the original implementation\'s pixels, byte for byte (' + name + ')', fnv(out.data));
+      ok(fnv(out.data) === hash, 'with the hue cap off, the port gives the original implementation\'s pixels, byte for byte (' + name + ')', fnv(out.data));
     }
     // the projector: exact nearest point of the hull
     const toO = gf.chroma.toOpponent, pts = PRIM.concat([WHITE, BLACK]).map((c) => toO(c[0], c[1], c[2])), proj = gf.chroma.projector(pts), rr = seeded(5);
@@ -884,7 +883,7 @@ function randomPixels(n, seed) {
     ok(worst === 0 && outsideCount > 150, 'the projection is idempotent and no random mixture of the paints is nearer to the query than it is (300 queries, ' + outsideCount + ' outside the hull)');
     // containment: every output pixel is a mixture of the paints (inside the hull, to rounding of the bytes), at several settings
     const rpx = randomPixels(6000, 91);
-    for (const [name, pp, oo] of [['black', { black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4 }], ['no black', { black: null }, { chromaStrength: 8, chromaClusters: 12, chromaProtect: true }], ['many clusters', { black: BLACK }, { chromaStrength: 10, chromaClusters: 32 }]]) {
+    for (const [name, pp, oo] of [['black', { black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4 }], ['no black', { black: null }, { chromaStrength: 8, chromaClusters: 12 }], ['many clusters', { black: BLACK }, { chromaStrength: 10, chromaClusters: 32 }]]) {
       const out = await run(rpx, Object.assign({ primaries: PRIM, white: WHITE }, pp), oo);
       const hp = (pp.black ? PRIM.concat([WHITE, BLACK]) : PRIM.concat([WHITE])).map((c) => toO(c[0], c[1], c[2])), pj = gf.chroma.projector(hp);
       let far = 0, worstRgb = 0;
@@ -913,6 +912,61 @@ function randomPixels(n, seed) {
       let t = false; try { await run(ps, { primaries: PRIM, white: WHITE, black: BLACK }, bad); } catch (e) { t = /strength|cluster/i.test(e.message); } ok(t, 'refused: ' + why);
     }
     let t2 = false; try { await run(ps, { primaries: [[300, 0, 0], PRIM[1], PRIM[2]], white: WHITE, black: null }, {}); } catch (e) { t2 = /channels/.test(e.message); } ok(t2, 'refused: a channel outside 0-255');
+
+    // ---- PLAN.md F22: the hue cap (off = the original, pinned by the golden hashes above) ----
+    {
+      const GREEN = [[40, 160, 80], [164, 93, 103], [124, 180, 212]], pal = { primaries: GREEN, white: [250, 250, 248], black: [41, 36, 33] };
+      const yel = [240, 220, 60], pink = [225, 40, 120], skyc = [150, 190, 225], wht = [245, 245, 240];
+      const sc = image(120, 60, (x) => (x < 30 ? yel : x < 60 ? pink : x < 90 ? skyc : wht)); // a yellow patch beside a hot pink one: the optimiser wants the yellow greener
+      const at = (o, x) => [o.data[4 * x], o.data[4 * x + 1], o.data[4 * x + 2]];
+      const go = (oo) => run(sc, pal, Object.assign({ chromaStrength: 5.3, chromaClusters: 4 }, oo));
+      const off = await go({ chromaHueCap: 90 }), capped = await go({ chromaHueCap: 45 }), tight = await go({ chromaHueCap: 30 });
+      const Lof = (o) => C.rgbToOklab(at(o, 5))[0], chrom = (o) => { const l = C.rgbToOklab(at(o, 5)); return Math.hypot(l[1], l[2]); };
+      ok(Lof(off) < 0.65 && chrom(off) > 0.12, 'without the cap the yellow next to the pink becomes a darker, strong green (the problem: L ' + Lof(off).toFixed(2) + ', chroma ' + chrom(off).toFixed(3) + ')', [Lof(off), chrom(off)]);
+      ok(chrom(capped) < chrom(off) * 0.6, 'the hue cap takes the strong green away (chroma ' + chrom(off).toFixed(3) + ' -> ' + chrom(capped).toFixed(3) + ')', [chrom(off), chrom(capped)]);
+      ok(chrom(tight) <= chrom(capped) + 0.005, 'a tighter cap (30 degrees) leaves no more chroma than 45 degrees does (' + chrom(tight).toFixed(3) + ' against ' + chrom(capped).toFixed(3) + ')', [chrom(tight), chrom(capped)]);
+      // the cap, measured: the hue of the optimised cluster in the opponent chroma plane stays within the cap of the original (unless it has almost no chroma)
+      const ang = (rgb) => { const o = toO(rgb[0], rgb[1], rgb[2]); return [Math.atan2(o[2], o[1]), Math.hypot(o[1], o[2])]; };
+      const [a0] = ang(yel); let worstTurn = 0;
+      for (const [capDeg, o] of [[45, capped], [30, tight]]) { const [a1, n1] = ang(at(o, 5)); let d = Math.abs(a1 - a0); d = Math.min(d, 2 * Math.PI - d); if (n1 > 6) worstTurn = Math.max(worstTurn, (d * 180) / Math.PI - capDeg); }
+      ok(worstTurn < 3, 'the yellow\'s hue turns no more than the cap (worst excess ' + worstTurn.toFixed(1) + ' degrees)', worstTurn);
+      ok((await go({ chromaHueCap: 180 })).data.join() === off.data.join() && (await go({ chromaHueCap: 90 })).data.join() === off.data.join(), 'a hue cap of 90 degrees or more means no cap');
+      ok((await go({ chromaHueCap: 45 })).data.join() === capped.data.join(), 'deterministic');
+      // containment with the cap on, at several strengths
+      const rp2 = randomPixels(4000, 33);
+      for (const [st, cap] of [[5.3, 45], [10, 20], [2, 70]]) {
+        const out = await run(rp2, { primaries: PRIM, white: WHITE, black: BLACK }, { chromaStrength: st, chromaClusters: 8, chromaHueCap: cap });
+        const hp = PRIM.concat([WHITE, BLACK]).map((c) => toO(c[0], c[1], c[2])), pj = gf.chroma.projector(hp); let worst = 0;
+        for (let i = 0; i < 4000; i++) { const r = out.data[4 * i], g = out.data[4 * i + 1], b = out.data[4 * i + 2], p = pj(...toO(r, g, b)), back = [p[0] + 1.375 * p[1] + 0.5 * p[2], p[0] - 0.625 * p[1] + 0.5 * p[2], p[0] - 0.125 * p[1] - 1.5 * p[2]]; worst = Math.max(worst, Math.abs(back[0] - r), Math.abs(back[1] - g), Math.abs(back[2] - b)); }
+        ok(worst <= 1.5, 'containment with a ' + cap + ' degree cap at strength ' + st + ' (worst ' + worst.toFixed(2) + ' levels)', worst);
+      }
+      // the piece: the exact projection onto (hull intersect wedge)
+      const capR = (40 * Math.PI) / 180, hullPts = PRIM.concat([WHITE, BLACK]).map((c) => toO(c[0], c[1], c[2])), hp2 = gf.chroma.projector(hullPts), rq = seeded(8);
+      const turn = (axis, y, z) => { const a = Math.atan2(z, y); let d = Math.abs(a - axis); return Math.min(d, 2 * Math.PI - d); };
+      for (const axis of [1.0, -2.3]) {
+        const cp = gf.chroma.cappedProjector(hullPts, Math.cos(axis), Math.sin(axis), capR);
+        let worstHull = 0, worstWedge = 0, idem = 0, moved = 0, nearer = 0;
+        for (let t = 0; t < 150; t++) {
+          const q = [rq() * 260 - 10, rq() * 240 - 120, rq() * 240 - 120], r = cp(q[0], q[1], q[2], [0, 0, 0]), inHull = hp2(r[0], r[1], r[2], [0, 0, 0]);
+          worstHull = Math.max(worstHull, dist(r, inHull));
+          if (Math.hypot(r[1], r[2]) > 1e-6) worstWedge = Math.max(worstWedge, turn(axis, r[1], r[2]) - capR);
+          idem = Math.max(idem, dist(cp(r[0], r[1], r[2], [0, 0, 0]), r));
+          if (dist(r, hp2(q[0], q[1], q[2], [0, 0, 0])) > 1) moved++;
+          // nothing inside both the hull and the wedge is nearer to the query (random mixtures of the paints, kept when they lie in the wedge)
+          for (let m = 0; m < 300; m++) {
+            const w = hullPts.map(() => -Math.log(rq() + 1e-12)), sum = w.reduce((x, y) => x + y, 0), mix = [0, 1, 2].map((c) => hullPts.reduce((acc, p, i) => acc + (w[i] / sum) * p[c], 0));
+            if ((Math.hypot(mix[1], mix[2]) < 1e-6 || turn(axis, mix[1], mix[2]) <= capR) && dist(q, mix) < dist(q, r) - 1e-6) nearer++;
+          }
+        }
+        ok(worstHull < 1e-9 && worstWedge < 1e-9 && idem < 1e-9, 'capped projection (axis ' + axis + '): inside the hull and inside the wedge exactly, and idempotent', [worstHull, worstWedge, idem]);
+        ok(nearer === 0 && moved > 20, 'capped projection (axis ' + axis + '): no mixture inside the wedge is nearer to the query (' + moved + ' of 150 queries were moved by the cap)', [nearer, moved]);
+      }
+      // validation
+      for (const [bad, why] of [[{ chromaHueCap: 0 }, 'a hue cap of 0'], [{ chromaHueCap: 200 }, 'a hue cap above 180'], [{ chromaHueCap: NaN }, 'a hue cap that is not a number']]) {
+        let t = false; try { await run(ps, { primaries: PRIM, white: WHITE, black: BLACK }, bad); } catch (e) { t = /hue cap/i.test(e.message); } ok(t, 'refused: ' + why);
+      }
+      ok(/capped at 45 degrees/.test(capped.match.text) && !/capped/.test(off.match.text), 'the sentence names the cap only when it is on', capped.match.text);
+    }
     // speed (inside a vm context, which is several times slower than a browser)
     const big = image(500, 400, (x, y) => [Math.min(255, 90 + x / 4 + (Math.hypot(x - 200, y - 200) < 90 ? 100 : 0)), 140 + y / 6, 200 - x / 5]);
     const tt = Date.now(); await run(big, { primaries: PRIM, white: WHITE, black: BLACK }, { chromaStrength: 5.3, chromaClusters: 4 });

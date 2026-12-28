@@ -21,7 +21,7 @@
     // --- chromatic matching with linear mixing (PLAN.md F19, chroma.js): the defaults are the settings the user found best on the example ---
     chromaStrength: 5.3,      // 0 = nearest mixture only .. 10
     chromaClusters: 4,        // representative colours (1-64)
-    chromaProtect: false,     // protect hues (weights hue turns, makes a growing chromatic gap cheap)
+    chromaHueCap: 45,         // largest turn of a cluster's hue in the opponent chroma plane, degrees (90 or more = no cap, the original algorithm)
     // --- the input image (see PLAN.md F3b) ---
     maxWidth: 2000,
     maxHeight: 2000,

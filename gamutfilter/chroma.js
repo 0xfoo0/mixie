@@ -10,9 +10,11 @@
 //   2. weighted k-means of the bins in YCoCg (`clusters` representative colours)
 //   3. which clusters touch (multi-scale neighbour counts)
 //   4. the clusters' placements q_i in the hull are optimised: minimise  sum m_i |q_i - c_i|^2  (fidelity, m = sqrt(area))
-//        + strength * sum w_ij [ vector |d|^2 + (1 - vector) (min(0, d.u))^2 ]  (the chromatic gap between two clusters, d = difference of their displacements,
-//        u = the original gap's direction: a gap that SHRINKS costs full weight, one that grows only `vector`), w_ij = (0.65 global + 0.35 near) (gap / 60)^2
-//        + (protect hues) a penalty on turning a cluster's hue; projected gradient, every iterate inside the hull
+//        + strength * sum w_ij |d|^2  (the chromatic gap between two clusters: d = the difference of their displacements, restricted to the two chroma channels;
+//        w_ij = (0.65 global + 0.35 near) (gap / 60)^2); projected gradient, every iterate inside the hull
+//        + one option that is NOT in the original (PLAN.md F22): a HUE CAP (a cluster's chroma direction may not turn more than a set angle from its original: a
+//          convex wedge around the grey axis, intersected with the hull EXACTLY: the intersection is a small polytope whose vertices are computed, and the same
+//          exact projector is used on it). Off (90 degrees or more) = the original, byte for byte
 //   5. the displacement of each cluster is spread over colour space (a 33^3 lattice, inverse-fourth-power weights) and added to every pixel's nearest mix.
 // The code follows the original closely on purpose (same constants), so that the two give the same pixels; a test pins that. Pure compute, no DOM.
 (function () {
@@ -146,8 +148,35 @@
     return counts;
   }
 
-  function optimise(centres, area, counts, project, strength, protect) {
-    const vector = protect ? 0.2 : 1, hueWeight = protect ? Math.min(2, 2 * strength) : 0;
+  // The hue cap: the part of the hull whose chroma (O, G) lies within `cap` radians (< pi/2) of the direction (ux, uy), luma free. That wedge is two half-spaces through
+  // the grey axis, so hull INTERSECT wedge is a convex polytope; its vertices are (a) the paints inside the wedge, (b) the points where a segment between two paints
+  // crosses a bounding plane, (c) the points where the grey axis meets a triangle of paints. The nearest point of the polytope is then the ordinary hull
+  // projection of those vertices: exact, no iteration, and the result is inside the hull and inside the wedge (to rounding). Returns project(x, y, z, out).
+  function cappedProjector(points, ux, uy, cap) {
+    const ph = Math.atan2(uy, ux), a1 = ph - cap + Math.PI / 2, a2 = ph + cap - Math.PI / 2;
+    const n = [[Math.cos(a1), Math.sin(a1)], [Math.cos(a2), Math.sin(a2)]]; // v . n >= 0 for both: inside the wedge
+    const side = (p, k) => p[1] * n[k][0] + p[2] * n[k][1];
+    const inside = (p) => side(p, 0) >= -1e-9 && side(p, 1) >= -1e-9;
+    const V = points.filter(inside).map((p) => p.slice());
+    for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) for (let k = 0; k < 2; k++) {
+      const a = side(points[i], k), b = side(points[j], k);
+      if (a * b < 0) { const t = a / (a - b), q = [0, 1, 2].map((c) => points[i][c] + t * (points[j][c] - points[i][c])); if (inside(q)) V.push(q); }
+    }
+    for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) for (let k = j + 1; k < points.length; k++) {
+      const A = points[i], u = sub(points[j], A), v = sub(points[k], A), nn = cross(u, v);
+      if (Math.abs(nn[0]) < 1e-9) continue; // a plane parallel to the grey axis never meets it
+      const y = A[0] + (nn[1] * A[1] + nn[2] * A[2]) / nn[0], d = [y - A[0], -A[1], -A[2]]; // the grey-axis point (y, 0, 0) on the plane of the triangle
+      const uu = dot(u, u), uv = dot(u, v), vv = dot(v, v), du = dot(d, u), dv = dot(d, v), den = uu * vv - uv * uv;
+      if (den < 1e-12) continue;
+      const s = (du * vv - dv * uv) / den, t = (dv * uu - du * uv) / den;
+      if (s >= -1e-9 && t >= -1e-9 && s + t <= 1 + 1e-9) V.push([y, 0, 0]);
+    }
+    return V.length ? projector(V) : projector(points); // an empty intersection cannot happen while the grey axis meets the hull; then the cap is simply not applied
+  }
+
+  // hueCap: radians, or null for no cap; points: the hull's points (for the capped projectors)
+  function optimise(centres, area, counts, project, strength, hueCap, points) {
+    const capMin = 4; // clusters with less chroma than this (opponent units) have no hue to keep
     const k = centres.length, m = area.map((x) => Math.sqrt(x));
     const total = m.reduce((a, b) => a + b, 0), local = counts.reduce((a, b) => a + b, 0);
     const edges = [], degree = new Float64Array(k);
@@ -157,31 +186,25 @@
       const global = (m[i] * m[j]) / total, near = local ? (counts[i * k + j] * total) / local : global;
       const weight = strength * (0.65 * global + 0.35 * near) * (delta / 60) ** 2;
       degree[i] += weight; degree[j] += weight;
-      edges.push({ i, j, weight, u: a / delta, v: b / delta });
+      edges.push({ i, j, weight });
     }
     const base = centres.map((p) => project(p[0], p[1], p[2])), q = base.map((p) => p.slice());
+    const capped = centres.map((c) => { const n = Math.hypot(c[1], c[2]); return hueCap && n >= capMin ? cappedProjector(points, c[1] / n, c[2] / n, hueCap) : null; });
     const grad = q.map(() => [0, 0, 0]);
     let passes = 0;
     for (let pass = 0; pass < 240; pass++) {
       passes++;
       for (let i = 0; i < k; i++) for (let c = 0; c < 3; c++) grad[i][c] = m[i] * (q[i][c] - centres[i][c]);
-      for (const { i, j, weight, u, v } of edges) {
-        const dx = q[i][1] - centres[i][1] - (q[j][1] - centres[j][1]), dy = q[i][2] - centres[i][2] - (q[j][2] - centres[j][2]);
-        const err = Math.min(0, dx * u + dy * v);
-        const a = weight * (vector * dx + (1 - vector) * err * u), b = weight * (vector * dy + (1 - vector) * err * v);
+      for (const { i, j, weight } of edges) {
+        const a = weight * (q[i][1] - centres[i][1] - (q[j][1] - centres[j][1])), b = weight * (q[i][2] - centres[i][2] - (q[j][2] - centres[j][2]));
         grad[i][1] += a; grad[j][1] -= a; grad[i][2] += b; grad[j][2] -= b;
-      }
-      for (let i = 0; i < k; i++) {
-        const x = centres[i][1], y = centres[i][2], n = Math.hypot(x, y);
-        if (n < 1) continue;
-        const hue = (hueWeight * m[i] * (q[i][1] * y - q[i][2] * x)) / (n * n + 100);
-        grad[i][1] += hue * y; grad[i][2] -= hue * x;
       }
       let maxMove = 0;
       for (let i = 0; i < k; i++) {
         if (!m[i]) continue;
-        const step = 1 / ((1 + hueWeight) * m[i] + 2 * degree[i]), p = q[i], g = grad[i];
-        const next = project(p[0] - step * g[0], p[1] - step * g[1], p[2] - step * g[2]);
+        const step = 1 / (m[i] + 2 * degree[i]), p = q[i], g = grad[i];
+        const tx = p[0] - step * g[0], ty = p[1] - step * g[1], tz = p[2] - step * g[2];
+        const next = capped[i] ? capped[i](tx, ty, tz) : project(tx, ty, tz);
         maxMove = Math.max(maxMove, dist2(next[0], next[1], next[2], p)); q[i] = next;
       }
       if (maxMove < 1e-8) break;
@@ -212,13 +235,15 @@
     };
   }
 
-  // paints: { primaries: [[r,g,b] x3], white: [r,g,b], black: [r,g,b] | null }. opts: chromaStrength (0-10), chromaClusters (1-64), chromaProtect.
+  // paints: { primaries: [[r,g,b] x3], white: [r,g,b], black: [r,g,b] | null }. opts: chromaStrength (0-10), chromaClusters (1-64), chromaHueCap (degrees; 90 or more = no cap).
   // Returns everything the pixel pass needs: { project, correct, used, points, ... }.
   function fit(img, paints, opts) {
-    const o = Object.assign({}, gf.config, opts || {}), strength = o.chromaStrength, clusters = o.chromaClusters, protect = !!o.chromaProtect;
+    const o = Object.assign({}, gf.config, opts || {}), strength = o.chromaStrength, clusters = o.chromaClusters, hueCapDeg = o.chromaHueCap;
     const rgbs = paints.primaries.concat([paints.white], paints.black ? [paints.black] : []);
     for (const c of rgbs) if (c.length !== 3 || c.some((v) => !Number.isFinite(v) || v < 0 || v > 255)) throw new Error('Expected three RGB primaries, a white and an optional black, with channels in [0, 255]');
     if (!Number.isFinite(strength) || strength < 0 || !Number.isInteger(clusters) || clusters < 1 || clusters > 64) throw new Error('Check the strength and the number of clusters');
+    if (!Number.isFinite(hueCapDeg) || hueCapDeg <= 0 || hueCapDeg > 180) throw new Error('Check the hue cap (degrees above 0; 90 or more means no cap)');
+    const hueCap = hueCapDeg < 90 ? (hueCapDeg * Math.PI) / 180 : null;
     const points = rgbs.map((c) => toOpponent(c[0], c[1], c[2])), project = projector(points);
     const t0 = gf.util.now();
     const an = strength ? analyse(img) : { list: [] };
@@ -228,11 +253,11 @@
       used = cl.centres.length;
       const counts = proximity(img, an.bins, used);
       centres = cl.centres.map((p) => opponentOfYCoCg(p[0], p[1], p[2]));
-      const opt = optimise(centres, cl.area, counts, project, strength, protect);
+      const opt = optimise(centres, cl.area, counts, project, strength, hueCap, points);
       offsets = opt.offsets; passes = opt.passes;
       correct = corrections(cl.centres, offsets); // the lattice lives in the picture's own (YCoCg) colour space
     }
-    return { project, correct, used, points, centres, offsets, passes, strength, clusters, protect, ms: gf.util.now() - t0 };
+    return { project, correct, used, points, centres, offsets, passes, strength, clusters, hueCap: hueCapDeg, ms: gf.util.now() - t0 };
   }
 
   const CHUNK = 16384;
@@ -268,8 +293,8 @@
   function describe(f) {
     if (!f.strength) return 'Chromatic matching at strength 0: each pixel is moved to the nearest colour the paints can mix (linear mixing in sRGB).';
     if (!f.used) return 'Chromatic matching: the picture has a single colour, nothing to balance.';
-    return 'Chromatic matching: ' + f.used + ' colour clusters at strength ' + f.strength + (f.protect ? ', hues protected' : '') + '; paints mixed linearly in sRGB, so every output colour is a mixture of the primaries, white' + (f.points.length > 4 ? ' and black.' : '.');
+    return 'Chromatic matching: ' + f.used + ' colour clusters at strength ' + f.strength + (f.hueCap < 90 ? ', hue shift capped at ' + f.hueCap + ' degrees' : '') + '; paints mixed linearly in sRGB, so every output colour is a mixture of the primaries, white' + (f.points.length > 4 ? ' and black.' : '.');
   }
 
-  gf.chroma = { projector, analyse, cluster, proximity, optimise, corrections, fit, createRenderer, describe, toOpponent };
+  gf.chroma = { cappedProjector, projector, analyse, cluster, proximity, optimise, corrections, fit, createRenderer, describe, toOpponent };
 })();

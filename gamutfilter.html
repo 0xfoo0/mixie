@@ -35,7 +35,7 @@
             </label>
             <div class="chroma-opts" id="chromaOpts" hidden>
               <label class="small" title="How many representative colours the picture is reduced to (4 to 64)">Clusters <input type="number" id="clusterCount" min="1" max="64" step="1" value="4" aria-label="Number of colour clusters"></label>
-              <label class="small" title="Penalise turning a colour's hue; a chromatic gap that grows costs little"><input type="checkbox" id="protectHues"> Protect hues</label>
+              <label class="small" title="Largest turn of a colour's hue, in degrees of the opponent chroma plane (90 = no cap, the original algorithm)">Hue cap° <input type="number" id="hueCap" min="5" max="90" step="5" value="45" aria-label="Largest hue shift in degrees"></label>
             </div>
           </div>
         </div>

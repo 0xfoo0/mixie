@@ -57,6 +57,14 @@
       if (sel.black && typeof sel.black === 'object' && !(gf.customcolor && gf.customcolor.hexOf(sel.black))) return 'The black paint is not a valid RGB value.';
       return '';
     },
+    // The colours as hex strings, without computing any spectrum or scatter (what the chromatic mode needs, which mixes the colours as RGB):
+    // { primaries: [hex x3], white: hex, black: hex | null }. Synchronous and cheap, so it can run on every change of a colour.
+    hexes(sel) {
+      const problem = this.validate(sel);
+      if (problem) throw new Error(problem);
+      const black = sel.black === true ? role('black').hex : sel.black ? gf.customcolor.hexOf(sel.black) : null;
+      return { primaries: sel.primaries.map((pick) => this.describePick(pick).hex), white: role('white').hex, black };
+    },
     async resolve(sel) {
       const problem = this.validate(sel);
       if (problem) throw new Error(problem);

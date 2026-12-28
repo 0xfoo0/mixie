@@ -313,7 +313,7 @@ const picture = (w, h) => (x, y) => {
   {
     const pick = (v) => ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); return t.value; }, v);
     const setStrength = (x) => ev((v) => { const e = document.getElementById('strengthRange'); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); return document.getElementById('strengthVal').textContent; }, x);
-    const sl = () => ev(() => { const r = document.getElementById('strengthRange'), o = document.getElementById('chromaOpts'), row = document.getElementById('strengthRow'); return { value: r.value, step: r.step, min: r.min, max: r.max, label: document.getElementById('strengthVal').textContent, disabled: r.disabled, dim: row.classList.contains('disabled'), opacity: Number(getComputedStyle(row).opacity), optsHidden: o.hidden, optsShown: o.getClientRects().length > 0, clusters: document.getElementById('clusterCount').value, protect: document.getElementById('protectHues').checked, fitBox: !!document.getElementById('fitBrightness'), title: row.title }; });
+    const sl = () => ev(() => { const r = document.getElementById('strengthRange'), o = document.getElementById('chromaOpts'), row = document.getElementById('strengthRow'); return { value: r.value, step: r.step, min: r.min, max: r.max, label: document.getElementById('strengthVal').textContent, disabled: r.disabled, dim: row.classList.contains('disabled'), opacity: Number(getComputedStyle(row).opacity), optsHidden: o.hidden, optsShown: o.getClientRects().length > 0, clusters: document.getElementById('clusterCount').value, fitBox: !!document.getElementById('fitBrightness'), title: row.title }; });
     const colW = (await box('#controls')).width, selBox0 = await box('#toneSel');
     const s0 = await sl();
     ok(s0.disabled && s0.dim && s0.opacity < 0.6 && s0.optsHidden && !s0.optsShown && s0.value === '53' && s0.label === '5.3', 'while the full-range entry is chosen the strength slider (0-10, 5.3) is dimmed and disabled and the other settings are hidden', s0);
@@ -322,7 +322,7 @@ const picture = (w, h) => (x, y) => {
     ok(rowBefore.top >= selBoxBefore.bottom - 1 && rowBefore.left >= selBoxBefore.left - 1 && rowBefore.left + rowBefore.width <= selBoxBefore.left + selBoxBefore.width + 1 && rowBefore.bottom <= pickBefore.top + 1, 'the slider sits under the menu, inside its width, above the image row', [selBoxBefore, rowBefore]);
     await pick('chromatic');
     const s1 = await sl();
-    ok(!s1.disabled && !s1.dim && s1.value === '53' && s1.label === '5.3' && s1.step === '1' && s1.min === '0' && s1.max === '100' && !s1.optsHidden && s1.optsShown && s1.clusters === '4' && !s1.protect, 'choosing it: the slider reads 0-10 (5.3), and the settings appear: 4 clusters, no hue protection', s1);
+    ok(!s1.disabled && !s1.dim && s1.value === '53' && s1.label === '5.3' && s1.step === '1' && s1.min === '0' && s1.max === '100' && !s1.optsHidden && s1.optsShown && s1.clusters === '4', 'choosing it: the slider reads 0-10 (5.3), and the settings appear: 4 clusters and the hue cap', s1);
     ok(/chromatic differences/.test(s1.title), 'the slider\'s tooltip describes this entry', s1.title);
     ok((await setStrength(30)) === '3.0' && (await setStrength(53)) === '5.3', 'moving the slider shows tenths');
     // apply: weak blue sky, yellow and red discs, default presets
@@ -339,7 +339,7 @@ const picture = (w, h) => (x, y) => {
         return { options: st.options, gamut: st.gamut, mode: st.output.match.mode, clusters: st.output.match.params.clusters, text: document.getElementById('stats').textContent, worst, data: Array.from(d), w: st.output.width };
       });
     });
-    ok(r.options.match === 'chromatic' && r.options.strength === 5.3 && r.options.clusters === 4 && r.options.protect === false && r.mode === 'chromatic' && r.gamut === null, 'the applied options record the settings; no gamut table was built', r.options);
+    ok(r.options.match === 'chromatic' && r.options.strength === 5.3 && r.options.clusters === 4 && r.options.hueCap === 45 && r.mode === 'chromatic' && r.gamut === null, 'the applied options record the settings; no gamut table was built', r.options);
     ok(/Chromatic matching: \d colour clusters at strength 5.3/.test(r.text) && r.clusters <= 4 && !/Brightness/.test(r.text), 'the stats line says what was done (the test picture has only three distinct colours, so three clusters are used)', r.text);
     ok(r.worst <= 1.5, 'every output colour is within 1.5 levels of the hull of the paints, white and black (worst ' + r.worst.toFixed(2) + ')', r.worst);
     ok(r.w === 200 && (await visible('#outCanvas')), 'the result is shown');
@@ -351,10 +351,10 @@ const picture = (w, h) => (x, y) => {
     ok(z.strength === 0 && z.identity && /strength 0/.test(z.text) && z.data.join() !== r.data.join(), 'strength 0 is the plain nearest mixture and differs from 5.3', z.text);
     // the other settings are passed on
     await setStrength(30);
-    await ev(() => { const c = document.getElementById('clusterCount'); c.value = '8'; c.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('protectHues').checked = true; });
+    await ev(() => { const c = document.getElementById('clusterCount'); c.value = '8'; c.dispatchEvent(new Event('input', { bubbles: true })); });
     await click(); await waitDone();
     const y = await ev(() => ({ o: PM.gf.ui.state.options, text: document.getElementById('stats').textContent }));
-    ok(y.o.strength === 3 && y.o.clusters === 8 && y.o.protect === true && /colour clusters at strength 3/.test(y.text) && /hues protected/.test(y.text), 'cluster count, hue protection and strength are passed on and named', y);
+    ok(y.o.strength === 3 && y.o.clusters === 8 && /colour clusters at strength 3/.test(y.text) && /capped at 45 degrees/.test(y.text), 'cluster count, hue cap and strength are passed on and named', y);
     await ev(() => { document.getElementById('clusterCount').value = '999'; });
     await click(); await waitDone();
     ok((await ev(() => PM.gf.ui.state.options.clusters)) === 64, 'a cluster count of 999 becomes 64');
@@ -364,7 +364,88 @@ const picture = (w, h) => (x, y) => {
     ok(s3.disabled && s3.optsHidden, 'the full-range entry disables the slider and hides the extra settings');
     await click(); await waitDone();
     ok(await ev(() => PM.gf.ui.state.options.match === 'clip' && PM.gf.ui.state.gamut !== null && !PM.gf.ui.state.output.match && !/Chromatic/.test(document.getElementById('stats').textContent)), 'it runs the plain closest-colour match again (a gamut table, no chromatic sentence)');
-    await ev(() => { document.getElementById('clusterCount').value = '4'; document.getElementById('protectHues').checked = false; const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); });
+    await ev(() => { document.getElementById('clusterCount').value = '4'; const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); });
+    ok(errors.length === 0, 'no errors', errors);
+  }
+
+  section('chromatic mode: the hue-cap setting, and live updates');
+  {
+    const pick = (v) => ev((m) => { const t = document.getElementById('toneSel'); t.value = m; t.dispatchEvent(new Event('change')); return t.value; }, v);
+    const set = (id, v, evName) => ev((i, x, e) => { const el = document.getElementById(i); if (el.type === 'checkbox') el.checked = !!x; else el.value = String(x); el.dispatchEvent(new Event(e || 'input', { bubbles: true })); }, id, v, evName);
+    const slot = (i, name) => ev((k, n) => { const e = document.querySelectorAll('#slots select')[k]; e.value = n; e.dispatchEvent(new Event('change')); }, i, name);
+    const settle = () => page.waitForFunction(() => !PM.gf.ui.state.busy && !PM.gf.ui.state.livePending, { timeout: 30000 });
+    const snap = () => ev(() => { const st = PM.gf.ui.state; return { data: Array.from(st.output.data).join(), options: st.options, applied: st.applied, mode: st.output.match && st.output.match.mode, text: document.getElementById('stats').textContent, msg: document.getElementById('message').hidden ? '' : document.getElementById('message').textContent }; });
+    // a picture with many colours (a saturated hue / saturation sweep) and a dark strip, so that every setting has something to act on
+    const rich = writePng(path.join(TMP, 'rich.png'), 120, 80, (x, y) => (y >= 70 ? [10 + x / 2, 12 + x / 3, 14 + x / 4] : picture(120, 70)(x, y)));
+    await upload(rich);
+    await ev(() => { document.getElementById('clusterCount').value = '4'; });
+    await click(); await waitDone(); // a first Apply, in the table entry (the section starts there)
+    // the two new settings
+    const vis = (id) => ev((i) => document.getElementById(i).getClientRects().length > 0, id);
+    ok(!(await vis('hueCap')) && !(await vis('clusterCount')), 'the cluster and hue-cap settings are hidden while the other entry is chosen');
+    await pick('chromatic');
+    ok((await vis('clusterCount')) && (await vis('hueCap')) && (await ev(() => document.getElementById('clusterCount').value + '/' + document.getElementById('hueCap').value)) === '4/45', 'chromatic entry: they appear, 4 clusters and a hue cap of 45 degrees');
+    ok(await ev(() => { const c = document.getElementById('clusterCount').getBoundingClientRect(), h = document.getElementById('hueCap').getBoundingClientRect(); return Math.abs((c.top + c.bottom) / 2 - (h.top + h.bottom) / 2) < 4 && h.left > c.right; }), 'the hue cap sits to the right of the cluster count, on the same line');
+    ok(await ev(() => !document.getElementById('protectHues') && !document.getElementById('lightnessWeight')), 'there are no "protect hues" or lightness settings any more');
+    await settle(); // choosing the entry with a picture already applied computes it at once
+    // the earlier section ended with a plain (table) Apply: a picture is applied, so choosing chromatic computed it without a click
+    let a = await snap();
+    ok(a.mode === 'chromatic' && a.options.match === 'chromatic' && a.options.hueCap === 45 && /capped at 45 degrees/.test(a.text), 'switching to the chromatic entry computed and drew it with no click on Apply; the settings are recorded and named', a.options);
+    // changes of colour, black and settings are computed and drawn at once
+    const hist = [a.data];
+    const changed = async (what, fn) => { await fn(); await settle(); const b = await snap(); ok(b.data !== hist[hist.length - 1] && b.mode === 'chromatic', what + ': the output is recomputed and redrawn without Apply'); hist.push(b.data); return b; };
+    let b = await changed('a primary is changed in its menu', () => slot(0, 'Cerulean Blue Hue'));
+    ok(b.applied.primaries[0] === 'Cerulean Blue Hue', 'and the applied selection records it', b.applied.primaries);
+    b = await changed('the black paint is switched off', () => ev(() => { const x = document.getElementById('blackSel'); x.value = 'none'; x.dispatchEvent(new Event('change')); }));
+    ok(b.applied.black === false, 'and the selection says no black');
+    b = await changed('the strength slider moves', () => set('strengthRange', 20));
+    ok(b.options.strength === 2, 'strength recorded (2.0)', b.options);
+    b = await changed('the cluster count changes', () => set('clusterCount', 9));
+    ok(b.options.clusters === 9, 'clusters recorded');
+    b = await changed('the hue cap changes', () => set('hueCap', 20));
+    ok(b.options.hueCap === 20 && /capped at 20 degrees/.test(b.text), 'hue cap recorded and named');
+    // typing a number into an R G B field of a primary works the same way
+    b = await changed('an R G B field is typed into', () => ev(() => { const e = document.querySelectorAll('#slots .slot')[1].querySelector('.rgb-r'); e.focus(); e.select(); }).then(() => page.keyboard.type('90')).then(() => page.keyboard.press('Tab')));
+    ok(/^\(\d+, \d+, \d+\)$/.test(await ev(() => document.querySelectorAll('#slots .slot select')[1].selectedIndex === -1 ? document.querySelectorAll('#slots .slot .custom-text')[1].textContent : '')), 'the colour became a custom one');
+    // results stay on screen, Apply stays usable, the download link follows
+    ok(await ev(() => !document.getElementById('results').hidden && !document.getElementById('applyBtn').disabled && document.getElementById('progress').hidden), 'the results stay visible, Apply stays enabled, no progress bar for a live update');
+    await page.waitForFunction(() => document.getElementById('download').hasAttribute('href'), { timeout: 5000 });
+    ok(await ev(() => document.getElementById('download').hasAttribute('href')), 'the PNG link is refreshed after a pause');
+    // changes that arrive together are coalesced: five changes in one tick compute once or twice, and the last one wins
+    await ev(() => { window.__calls = 0; const f = (window.__origFilterChroma = PM.gf.engine.filterChroma); PM.gf.engine.filterChroma = function () { window.__calls++; return f.apply(this, arguments); }; });
+    await ev(() => { for (const v of [11, 12, 13, 14, 15]) { const e = document.getElementById('clusterCount'); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); } });
+    await settle();
+    const co = await ev(() => ({ calls: window.__calls, clusters: PM.gf.ui.state.options.clusters }));
+    ok(co.calls <= 2 && co.clusters === 15, 'five quick changes: ' + co.calls + ' computation(s), and the last value (15) is what is shown', co);
+    // an invalid selection is reported and the previous picture stays; fixing it clears the message
+    const before = await snap();
+    await slot(1, await ev(() => document.querySelectorAll('#slots select')[0].value)); // the same colour twice
+    await settle();
+    const dup = await snap();
+    ok(/different colours|chosen twice/i.test(dup.msg) && dup.data === before.data, 'a colour chosen twice: the message is shown, the previous output stays', dup.msg);
+    await slot(1, 'Alizarin Crimson Hue'); await settle();
+    const fixed = await snap();
+    ok(fixed.msg === '' && fixed.data !== before.data && fixed.mode === 'chromatic', 'choosing a different colour clears the message and updates the picture', fixed.msg);
+    await ev(() => { PM.gf.engine.filterChroma = window.__origFilterChroma; }); // take the call counter off again
+    // the table entry is NOT live: its gamut table takes seconds, so it waits for Apply
+    await pick('stretch'); await settle();
+    const kBefore = await snap();
+    await slot(2, 'Ultramarine'); await new Promise((r) => setTimeout(r, 400));
+    const kAfter = await snap();
+    ok(kAfter.data === kBefore.data && !(await ev(() => PM.gf.ui.state.livePending)), 'the table entry does not recompute by itself when a colour changes');
+    // a fresh page: nothing is computed before the first Apply, and Apply without a picture still says so
+    const p2 = await browser.newPage(); await p2.setViewport({ width: 1100, height: 900 });
+    await p2.goto(url);
+    await p2.evaluate(() => { const t = document.getElementById('toneSel'); t.value = 'chromatic'; t.dispatchEvent(new Event('change')); const s = document.querySelectorAll('#slots select')[0]; s.value = 'Cerulean Blue Hue'; s.dispatchEvent(new Event('change')); const r = document.getElementById('strengthRange'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await new Promise((r) => setTimeout(r, 300));
+    const fresh = await p2.evaluate(() => ({ out: !!PM.gf.ui.state.output, pending: PM.gf.ui.state.livePending, msg: document.getElementById('message').hidden ? '' : document.getElementById('message').textContent, results: document.getElementById('results').hidden }));
+    ok(!fresh.out && !fresh.pending && fresh.msg === '' && fresh.results, 'before the first Apply a change computes nothing and shows no message', fresh);
+    await p2.evaluate(() => document.getElementById('applyBtn').click());
+    ok((await p2.evaluate(() => document.getElementById('message').textContent)) === 'Choose an image file first.', 'Apply without a picture still shows "Choose an image file first."');
+    await p2.close();
+    // put the page back for the following sections
+    await ev(() => { const s = document.querySelectorAll('#slots select'); ['Cadmium Red Pale Hue', 'Hansa Yellow', 'Ultramarine'].forEach((v, i) => { s[i].value = v; s[i].dispatchEvent(new Event('change')); }); const b2 = document.getElementById('blackSel'); b2.value = 'include'; b2.dispatchEvent(new Event('change')); document.getElementById('clusterCount').value = '4'; document.getElementById('hueCap').value = '45'; document.getElementById('strengthRange').value = '53'; });
+    await ev(() => { document.querySelectorAll('#slots .slot')[0].querySelector('select').dispatchEvent(new FocusEvent('focusin', { bubbles: true })); }); // the first primary is the active one again
     ok(errors.length === 0, 'no errors', errors);
   }
 
